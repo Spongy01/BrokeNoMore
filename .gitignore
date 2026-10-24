@@ -1,13 +1,33 @@
+# Secrets / environment
+.env
+.env.*
+!.env.example
 backend/.env
-app_old.py
-store
-CLAUDE.md
-.venv
-MIGRATION.md
 backend_v2/.env
+
+# Databases and runtime state
 *.db
-backend/__pycache__
-*.pyc
-**/__pycache__/
+*.db-shm
+*.db-wal
+store
+
+# OS
 .DS_Store
-**/.DS_Storedocs/
+**/.DS_Store
+
+# Python
+__pycache__/
+**/__pycache__/
+*.pyc
+.venv
+venv/
+env/
+
+# Node / Next.js
+node_modules
+.next
+
+# Local-only files
+CLAUDE.md
+MIGRATION.md
+app_old.py
