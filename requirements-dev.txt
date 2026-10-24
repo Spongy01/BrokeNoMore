@@ -1,0 +1,3 @@
+# Extra dependencies for the eval harness (backend/eval).
+-r requirements.txt
+numpy==2.4.4
