@@ -3,7 +3,7 @@
 **An AI agent that answers questions about your finances through natural conversation.**
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agent-orange)
 ![Langfuse](https://img.shields.io/badge/Langfuse-observability-purple)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -99,13 +99,14 @@ Each question is scored independently on two dimensions — the agent must call 
 ### Prerequisites
 
 - Python 3.12+
-- A Google Gemini API key
-- (Optional) Langfuse account for observability
+- Node.js 18.17+ and npm (for the frontend)
+- A Google Gemini API key — create one for free at [Google AI Studio](https://aistudio.google.com/apikey)
+- (Optional) A [Langfuse](https://langfuse.com) account for tracing and evals
 
 ### Installation
 
 ```bash
-git clone https://github.com/yourusername/BrokeNoMore.git
+git clone https://github.com/Spongy01/BrokeNoMore.git
 cd BrokeNoMore
 
 python -m venv .venv
@@ -116,18 +117,20 @@ pip install -r requirements.txt
 
 ### Environment setup
 
-Create `backend/.env`:
+Copy the example files and fill them in:
 
-```env
-GEMINI_API_KEY=your_gemini_key_here
-JWT_SECRET=your_secret_here
-JWT_LIFETIME_SECONDS=3600
-
-# Optional — for Langfuse tracing
-LANGFUSE_PUBLIC_KEY=pk-...
-LANGFUSE_SECRET_KEY=sk-...
-LANGFUSE_HOST=https://cloud.langfuse.com
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
 ```
+
+At minimum set `GOOGLE_API_KEY` (your Gemini key) and `JWT_SECRET` in `backend/.env`. Generate a secret with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Langfuse keys and SMTP settings are optional; see the comments in `backend/.env.example`. Without SMTP, password-reset links are printed to the backend log.
 
 ### Run the backend
 
@@ -140,13 +143,15 @@ API available at `http://localhost:8000`. Interactive docs at `http://localhost:
 
 ### Run the frontend
 
+In a second terminal:
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-UI available at `http://localhost:3000`.
+UI available at `http://localhost:3000`. It talks to the backend at `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Register an account on the sign-up page, then upload a CSV from the dashboard.
 
 ---
 
@@ -169,15 +174,29 @@ Agent: Most of your food spending went on your Chase Checking account.
        You spent $669.48 total on Chase vs $243.49 on Discover.
 ```
 
+### Get an API token
+
+```bash
+curl -X POST http://localhost:8000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "choose-a-password"}'
+
+curl -X POST http://localhost:8000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "choose-a-password"}'
+# → {"access_token": "...", "token_type": "bearer"}
+```
+
 ### Upload transactions via CSV
 
 ```bash
 curl -X POST http://localhost:8000/transactions/upload-csv \
   -H "Authorization: Bearer <your_token>" \
   -F "file=@chase_statement.csv" \
-  -F "source=Chase Checking" \
-  -F "user_id=<your_user_id>"
+  -F "source=Chase Checking"
 ```
+
+The user is taken from the token; do not send a `user_id`.
 
 Supported sources: `Chase Checking`, `Discover Credit`.
 
@@ -187,12 +206,16 @@ Supported sources: `Chase Checking`, `Discover Credit`.
 curl -X POST http://localhost:8000/query \
   -H "Authorization: Bearer <your_token>" \
   -H "Content-Type: application/json" \
-  -d '{"message": "What are my top merchants?", "thread_id": "abc123"}'
+  -d '{"message": "What are my top merchants?"}'
 ```
+
+The response includes a `thread_id`; send it back in later requests to continue the conversation.
 
 ### Run the eval harness
 
 ```bash
+pip install -r requirements-dev.txt   # from the repo root; adds numpy for metrics
+
 cd backend
 python -m eval.runner --run-name my_eval_run
 
