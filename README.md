@@ -12,19 +12,19 @@
 
 ## Overview
 
-BrokeNoMore lets you ask plain-English questions about your bank transactions and get precise, data-backed answers — no spreadsheets, no dashboards. You upload a CSV from Chase or Discover and the agent routes your question to the right SQL-backed tool, returning only what you asked for. The core design principle: the LLM never sees raw transaction data; it only sees structured tool results.
+BrokeNoMore lets you ask plain-English questions about your bank transactions and get precise, data-backed answers, with no spreadsheets or dashboards. You upload a CSV from Chase or Discover and the agent routes your question to the right SQL-backed tool, returning only what you asked for. The core design principle: the LLM never sees raw transaction data; it only sees structured tool results.
 
 ---
 
 ## Key Features
 
-- **Conversational finance agent** — ask "How much did I spend on food in March?" and get a direct answer, not a table dump
-- **Gemini function-calling loop** via LangGraph — structured tool selection with multi-turn memory and SQLite checkpointing
+- **Conversational finance agent**: ask "How much did I spend on food in March?" and get a direct answer, not a table dump
+- **Gemini function-calling loop** via LangGraph: structured tool selection, multi-turn memory and SQLite checkpointing
 - **7 specialised tools** including a read-only SQL sandbox for arbitrary queries the other tools can't handle
 - **CSV ingestion** for Chase Checking and Discover Credit with automatic keyword-based categorisation
 - **JWT auth** with bcrypt password hashing and per-user data isolation
-- **Langfuse observability** — every agent run is traced with span-level latency breakdowns and dataset-linked eval scores
-- **Eval harness** — 30 golden Q&A pairs across 6 query categories, scored on both tool routing and answer accuracy
+- **Langfuse observability**: every agent run is traced, with span-level latency breakdowns and dataset-linked eval scores
+- **Eval harness**: 30 golden Q&A pairs across 6 query categories, scored on both tool routing and answer accuracy
 
 ---
 
@@ -57,7 +57,7 @@ Client (Next.js)
                         SQLite DB
 ```
 
-The agent is a LangGraph `StateGraph` with two nodes — `call_model` and `call_tools` — connected by a conditional edge. The model runs until it stops emitting tool calls, at which point the graph exits. LangGraph's `AsyncSqliteSaver` checkpointer persists conversation state per thread, enabling multi-turn memory without re-sending history on every request.
+The agent is a LangGraph `StateGraph` with two nodes, `call_model` and `call_tools`, connected by a conditional edge. The model runs until it stops emitting tool calls, at which point the graph exits. LangGraph's `AsyncSqliteSaver` checkpointer persists conversation state per thread, enabling multi-turn memory without re-sending history on every request.
 
 The choice of direct Gemini function-calling over a higher-level framework (like LangChain agents or LangGraph's prebuilt ReAct) keeps the control flow explicit and easy to trace: each iteration is a single model call followed by synchronous tool dispatch, with no hidden retry logic or prompt manipulation.
 
@@ -90,7 +90,7 @@ The eval harness runs 30 golden questions against a seeded fixture database and 
 | Answer accuracy | 90.0% (27/30) |
 | Overall (both correct) | 86.7% (26/30) |
 
-Each question is scored independently on two dimensions — the agent must call the right tool *and* include the expected values in its response. The Langfuse metrics script (`eval/metrics.py`) also reports p50/p80/p95 latency and per-span breakdowns (`call_model`, `call_tools`, overhead) for any named run.
+Each question is scored independently on two dimensions: the agent must call the right tool *and* include the expected values in its response. The Langfuse metrics script (`eval/metrics.py`) also reports p50/p80/p95 latency and per-span breakdowns (`call_model`, `call_tools`, overhead) for any named run.
 
 ---
 
@@ -100,7 +100,7 @@ Each question is scored independently on two dimensions — the agent must call 
 
 - Python 3.12+
 - Node.js 18.17+ and npm (for the frontend)
-- A Google Gemini API key — create one for free at [Google AI Studio](https://aistudio.google.com/apikey)
+- A Google Gemini API key. Create one for free at [Google AI Studio](https://aistudio.google.com/apikey)
 - (Optional) A [Langfuse](https://langfuse.com) account for tracing and evals
 
 ### Installation
@@ -160,8 +160,8 @@ UI available at `http://localhost:3000`. It talks to the backend at `NEXT_PUBLIC
 ### Example conversation
 
 ```
-User:  How much did I spend on food last month?
-Agent: You spent $153 on Food & Dining.
+User:  How much did I spend on food from February to April?
+Agent: You spent $153.00 on Food & Dining.
 
 User:  Break that down by month for me.
 Agent: Here's your Food & Dining trend:
@@ -170,8 +170,8 @@ Agent: Here's your Food & Dining trend:
        - April 2026: $43.50
 
 User:  And which card did most of that go on?
-Agent: Most of your food spending went on your Chase Checking account.
-       You spent $669.48 total on Chase vs $243.49 on Discover.
+Agent: Most of your food spending went on your Chase Checking account:
+       $109.50 on Chase vs $43.50 on Discover Credit.
 ```
 
 ### Get an API token
@@ -249,7 +249,7 @@ BrokeNoMore/
 │   │   ├── csv_service.py         # Chase + Discover CSV parsers
 │   │   └── user_service.py        # Auth business logic
 │   ├── repositories/
-│   │   └── transaction_repo.py    # All SQL — CRUD, aggregations
+│   │   └── transaction_repo.py    # All SQL: CRUD, aggregations
 │   └── eval/
 │       ├── questions.py           # 30 golden Q&A pairs
 │       ├── fixtures.py            # In-memory test DB seeding
@@ -273,8 +273,8 @@ BrokeNoMore/
 
 ## Roadmap
 
-- **Streaming responses** — token-by-token SSE via `POST /query/stream`
-- **Clarification requests** — return `needs_clarification` flag when the agent lacks enough context (e.g. ambiguous date range) instead of guessing
-- **Multi-bank support** — extend CSV parser to handle more institutions (Amex, Capital One, etc.)
-- **Budgeting alerts** — notify when a category exceeds a user-defined monthly limit
-- **Scheduled summaries** — weekly email digest of spending highlights
+- **Streaming responses**: token-by-token SSE via `POST /query/stream`
+- **Clarification requests**: return `needs_clarification` flag when the agent lacks enough context (e.g. ambiguous date range) instead of guessing
+- **Multi-bank support**: extend CSV parser to handle more institutions (Amex, Capital One, etc.)
+- **Budgeting alerts**: notify when a category exceeds a user-defined monthly limit
+- **Scheduled summaries**: weekly email digest of spending highlights
