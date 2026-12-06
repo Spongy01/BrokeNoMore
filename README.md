@@ -6,7 +6,6 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agent-orange)
 ![Langfuse](https://img.shields.io/badge/Langfuse-observability-purple)
-![License](https://img.shields.io/badge/License-MIT-green)
 
 ---
 
