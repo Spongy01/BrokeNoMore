@@ -22,6 +22,11 @@ async def create_transaction(
     return await _service.add_transaction(session, full_data)
 
 
+@router.get("/categories", response_model=list[str])
+async def list_categories(current_user: User = Depends(get_current_user)):
+    return _service.get_categories()
+
+
 @router.get("", response_model=list[TransactionResponse])
 async def list_transactions(
     current_user: User = Depends(get_current_user),

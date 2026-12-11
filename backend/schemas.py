@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 
+from categories import CATEGORIES
+
 
 # ---------------------------------------------------------------------------
 # Auth schemas
@@ -59,6 +61,20 @@ class TransactionInput(BaseModel):
     def validate_transaction_type(cls, v: str) -> str:
         if v not in ("credit", "debit"):
             raise ValueError("transaction_type must be 'credit' or 'debit'")
+        return v
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str) -> str:
+        if v not in CATEGORIES:
+            raise ValueError(f"category must be one of: {', '.join(CATEGORIES)}")
+        return v
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, v: Decimal) -> Decimal:
+        if v <= 0:
+            raise ValueError("amount must be greater than 0")
         return v
 
 

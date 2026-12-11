@@ -15,8 +15,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
-import { Upload } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import UploadCsvDialog from '@/components/upload-csv-dialog'
+import AddTransactionDialog from '@/components/add-transaction-dialog'
 
 function formatCurrency(amount: string | number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
@@ -34,6 +35,7 @@ function formatDate(dateStr: string) {
 
 export default function DashboardPage() {
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
 
   const { data: transactions = [], isLoading, isError } = useQuery<Transaction[]>({
     queryKey: ['transactions'],
@@ -98,7 +100,16 @@ export default function DashboardPage() {
       <Card className="border-indigo-200">
         <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-indigo-100">
           <CardTitle className="text-base text-indigo-900">Transactions</CardTitle>
-          <span className="text-xs text-indigo-400">{transactions.length} records</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-indigo-400">{transactions.length} records</span>
+            <Button
+              size="sm"
+              onClick={() => setAddOpen(true)}
+              className="bg-indigo-500 hover:bg-indigo-600 text-white h-8"
+            >
+              <Plus className="w-4 h-4 mr-1" /> Add transaction
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {isLoading && (
@@ -174,6 +185,7 @@ export default function DashboardPage() {
       </Card>
 
       <UploadCsvDialog open={uploadOpen} onOpenChange={setUploadOpen} />
+      <AddTransactionDialog open={addOpen} onOpenChange={setAddOpen} />
     </>
   )
 }

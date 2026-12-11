@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from categories import CATEGORIES
 from repositories.transaction_repo import TransactionRepository
 from schemas import TransactionCreate, TransactionResponse
 
@@ -13,6 +14,9 @@ class TransactionService:
     ) -> TransactionResponse:
         row = await _repo.create(session, data)
         return TransactionResponse.model_validate(row)
+
+    def get_categories(self) -> list[str]:
+        return list(CATEGORIES)
 
     async def get_transactions(
         self, session: AsyncSession, user_id: str

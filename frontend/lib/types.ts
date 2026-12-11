@@ -36,3 +36,12 @@ export interface ThreadMessage {
   role: 'user' | 'assistant'
   content: string
 }
+
+export interface NewTransaction {
+  amount: number
+  transaction_type: 'credit' | 'debit'
+  category: string
+  description: string
+  date: string
+  source?: string
+}

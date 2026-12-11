@@ -3,6 +3,16 @@ import io
 from datetime import date
 from decimal import Decimal
 
+from categories import (
+    BILLS_AND_UTILITIES,
+    EDUCATION,
+    ENTERTAINMENT,
+    FOOD_AND_DINING,
+    HEALTH_AND_MEDICAL,
+    OTHER,
+    SHOPPING,
+    TRANSPORTATION,
+)
 from schemas import TransactionCreate
 
 CHASE_SKIP_DESCRIPTIONS = [
@@ -10,33 +20,33 @@ CHASE_SKIP_DESCRIPTIONS = [
 ]
 
 CHASE_KEYWORD_MAP = {
-    "Food & Dining": [
+    FOOD_AND_DINING: [
         "aldi", "wholefds", "whole foods", "walmart grocery",
         "trader joe", "target grocery", "mcdonald", "chipotle",
         "subway", "dunkin", "starbucks", "doordash", "ubereats",
         "grubhub", "instacart",
     ],
-    "Transportation": [
+    TRANSPORTATION: [
         "uber", "lyft", "mta", "suffolk", "masabi", "fastfare",
         "gas", "exxon", "shell", "bp ", "parking", "metro",
     ],
-    "Entertainment": [
+    ENTERTAINMENT: [
         "steam", "steamgames", "netflix", "spotify", "hulu",
         "disney", "apple.com/bill", "playstation", "xbox",
         "amazon prime", "youtube",
     ],
-    "Shopping": [
+    SHOPPING: [
         "amazon", "walmart", "target", "bestbuy", "ebay",
         "etsy", "shein", "zara", "claude.ai",
     ],
-    "Health & Medical": [
+    HEALTH_AND_MEDICAL: [
         "pharmacy", "cvs", "walgreens", "rite aid", "doctor",
         "hospital", "dental", "vision",
     ],
-    "Education": [
+    EDUCATION: [
         "tuition", "coursera", "udemy", "chegg",
     ],
-    "Bills & Utilities": [
+    BILLS_AND_UTILITIES: [
         "verizon", "att", "t-mobile", "spectrum", "con ed",
         "electric", "insurance",
     ],
@@ -49,17 +59,17 @@ DISCOVER_SKIP_CATEGORIES = {
 }
 
 DISCOVER_CATEGORY_MAP = {
-    "restaurants":           "Food & Dining",
-    "supermarkets":          "Food & Dining",
-    "gas stations":          "Transportation",
-    "travel/ entertainment": "Entertainment",
-    "merchandise":           "Shopping",
-    "services":              "Other",
-    "government services":   "Other",
-    "healthcare":            "Health & Medical",
-    "education":             "Education",
-    "automotive":            "Transportation",
-    "home improvement":      "Shopping",
+    "restaurants":           FOOD_AND_DINING,
+    "supermarkets":          FOOD_AND_DINING,
+    "gas stations":          TRANSPORTATION,
+    "travel/ entertainment": ENTERTAINMENT,
+    "merchandise":           SHOPPING,
+    "services":              OTHER,
+    "government services":   OTHER,
+    "healthcare":            HEALTH_AND_MEDICAL,
+    "education":             EDUCATION,
+    "automotive":            TRANSPORTATION,
+    "home improvement":      SHOPPING,
 }
 
 
@@ -73,7 +83,7 @@ def _classify_chase(description: str) -> str:
     for category, keywords in CHASE_KEYWORD_MAP.items():
         if any(kw in lower for kw in keywords):
             return category
-    return "Other"
+    return OTHER
 
 
 def _parse_chase(
@@ -123,7 +133,7 @@ def _parse_discover(
         amount = Decimal(row["Amount"].strip())
         transaction_type = "debit" if amount >= 0 else "credit"
 
-        category = DISCOVER_CATEGORY_MAP.get(raw_category.lower(), "Other")
+        category = DISCOVER_CATEGORY_MAP.get(raw_category.lower(), OTHER)
 
         transactions.append(TransactionCreate(
             user_id=user_id,
