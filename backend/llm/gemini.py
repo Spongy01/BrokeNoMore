@@ -7,6 +7,11 @@ import google.genai.types as t
 from llm.base import BaseLLMProvider, LLMResponse, ToolCall
 
 
+# Gemini requires a thought_signature on every replayed function call. Threads
+# saved before signatures were captured fall back to Google's documented bypass.
+_SKIP_SIGNATURE = b"skip_thought_signature_validator"
+
+
 class GeminiProvider(BaseLLMProvider):
 
     def __init__(self) -> None:
@@ -30,7 +35,11 @@ class GeminiProvider(BaseLLMProvider):
                             function_call=t.FunctionCall(
                                 name=message["tool_call"]["name"],
                                 args=message["tool_call"]["args"],
-                            )
+                            ),
+                            thought_signature=(
+                                message["tool_call"].get("thought_signature")
+                                or _SKIP_SIGNATURE
+                            ),
                         )
                     ],
                 ))
@@ -94,9 +103,19 @@ class GeminiProvider(BaseLLMProvider):
 
         if response.function_calls:
             fc = response.function_calls[0]
+            signature = next(
+                (
+                    p.thought_signature
+                    for p in response.candidates[0].content.parts
+                    if p.function_call and p.thought_signature
+                ),
+                None,
+            )
             return LLMResponse(
                 text=None,
-                tool_call=ToolCall(name=fc.name, args=dict(fc.args)),
+                tool_call=ToolCall(
+                    name=fc.name, args=dict(fc.args), thought_signature=signature
+                ),
                 usage=usage,
             )
 

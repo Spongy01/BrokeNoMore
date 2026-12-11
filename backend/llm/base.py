@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 class ToolCall:
     name: str
     args: dict
+    thought_signature: bytes | None = None
 
 
 @dataclass

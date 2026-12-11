@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import uuid
 from typing import Any, Iterator, List
 
@@ -48,9 +49,14 @@ class GeminiChatModel(BaseChatModel):
             elif isinstance(msg, AIMessage):
                 if msg.tool_calls:
                     tc = msg.tool_calls[0]
+                    sig = msg.additional_kwargs.get("thought_signature")
                     history.append({
                         "role": "assistant",
-                        "tool_call": {"name": tc["name"], "args": tc["args"]},
+                        "tool_call": {
+                            "name": tc["name"],
+                            "args": tc["args"],
+                            "thought_signature": base64.b64decode(sig) if sig else None,
+                        },
                     })
                 else:
                     history.append({"role": "assistant", "content": msg.content})
@@ -73,6 +79,11 @@ class GeminiChatModel(BaseChatModel):
                     "id": str(uuid.uuid4()),
                     "type": "tool_call",
                 }],
+                additional_kwargs=(
+                    {"thought_signature": base64.b64encode(tc.thought_signature).decode()}
+                    if tc.thought_signature
+                    else {}
+                ),
             )
         return AIMessage(content=response.text or "")
 

@@ -4,6 +4,7 @@ import aiosqlite
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import MessagesState
 from langfuse import Langfuse
@@ -27,7 +28,9 @@ SYSTEM_PROMPT = (
     "the user's real transaction data. Use tools whenever the question relates to "
     "the user's actual spending, transactions, categories, or financial history. "
     "Respond conversationally and helpfully. "
-    "All transaction data is from 2026. "
+    "The user's transactions can span several years. Do not assume a year: only "
+    "filter by date when the user names a period, and otherwise query across all dates. "
+    "Once a tool result answers the question, answer immediately instead of re-verifying it. "
     "Never ask the user for their user ID — it is handled automatically. "
     "Always call a tool before answering any financial question; never answer from memory. "
     "Prefer the specific tools (get_spending_by_category, get_monthly_summary, "
@@ -128,22 +131,27 @@ async def run_agent(
         langfuse_handler = LangfuseCallbackHandler(
             trace_context=TraceContext(trace_id=trace.trace_id, parent_span_id=trace.id),
         )
-        result = await graph.ainvoke(
-            {"messages": [HumanMessage(content=message)]},
-            config={
-                "configurable": {"thread_id": thread_id, "user_id": user_id},
-                "recursion_limit": 10,
-                "callbacks": [langfuse_handler],
-            },
-        )
+        try:
+            result = await graph.ainvoke(
+                {"messages": [HumanMessage(content=message)]},
+                config={
+                    "configurable": {"thread_id": thread_id, "user_id": user_id},
+                    "recursion_limit": 10,
+                    "callbacks": [langfuse_handler],
+                },
+            )
+            messages = result["messages"]
+        except GraphRecursionError:
+            # Agent kept calling tools without answering; return the fallback, not a 500
+            messages = []
 
-        last = result["messages"][-1]
+        last = messages[-1] if messages else None
         response_text = last.content if isinstance(last, AIMessage) else _FALLBACK
         response_text = response_text or _FALLBACK
 
         tool_calls_made = [
             m.tool_calls[0]["name"]
-            for m in result["messages"]
+            for m in messages
             if isinstance(m, AIMessage) and m.tool_calls
         ]
         trace.update(
