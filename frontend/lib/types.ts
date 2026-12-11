@@ -31,3 +31,8 @@ export interface QueryResponse {
   response: string
   thread_id: string
 }
+
+export interface ThreadMessage {
+  role: 'user' | 'assistant'
+  content: string
+}

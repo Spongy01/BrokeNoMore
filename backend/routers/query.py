@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth import get_current_user
 from database import get_db
 from models import User
-from schemas import QueryRequest, QueryResponse
-from services.agent_service import run_agent
+from schemas import QueryRequest, QueryResponse, ThreadMessage
+from services.agent_service import get_thread_history, run_agent
 from services.thread_service import ThreadService
 
 router = APIRouter(prefix="/query", tags=["query"])
@@ -39,3 +39,13 @@ async def query(
     await _thread_service.register(session, thread_id, user_id)
 
     return QueryResponse(response=text, thread_id=thread_id)
+
+
+@router.get("/{thread_id}/messages", response_model=list[ThreadMessage])
+async def thread_messages(
+    thread_id: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> list[ThreadMessage]:
+    await _thread_service.validate_access(session, thread_id, current_user.id)
+    return await get_thread_history(thread_id)

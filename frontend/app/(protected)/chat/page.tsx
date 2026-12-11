@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { apiPost } from '@/lib/api'
-import type { QueryResponse } from '@/lib/types'
+import { ApiError, apiGet, apiPost } from '@/lib/api'
+import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import type { QueryResponse, ThreadMessage } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { SendHorizontal } from 'lucide-react'
+import { SendHorizontal, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage'
 
@@ -24,7 +25,45 @@ export default function ChatPage() {
   const [threadId, setThreadId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  // Restore the saved conversation on mount
+  useEffect(() => {
+    const saved = localStorage.getItem(THREAD_ID_KEY)
+    if (!saved) return
+    let cancelled = false
+    setHistoryLoading(true)
+    apiGet<ThreadMessage[]>(`/query/${encodeURIComponent(saved)}/messages`)
+      .then(history => {
+        if (cancelled) return
+        setThreadId(saved)
+        setMessages([WELCOME, ...history])
+      })
+      .catch(err => {
+        if (cancelled) return
+        // Unknown or foreign thread: forget it and start fresh, silently
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          localStorage.removeItem(THREAD_ID_KEY)
+        } else {
+          // Transient failure: keep the thread so the next message still continues it
+          setThreadId(saved)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function startNewChat() {
+    localStorage.removeItem(THREAD_ID_KEY)
+    setThreadId(null)
+    setMessages([WELCOME])
+    setInput('')
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -32,7 +71,7 @@ export default function ChatPage() {
 
   async function sendMessage() {
     const text = input.trim()
-    if (!text || loading) return
+    if (!text || loading || historyLoading) return
 
     setInput('')
     setMessages(prev => [...prev, { role: 'user', content: text }])
@@ -44,6 +83,7 @@ export default function ChatPage() {
         : { message: text }
       const data = await apiPost<QueryResponse>('/query', body)
       setThreadId(data.thread_id)
+      localStorage.setItem(THREAD_ID_KEY, data.thread_id)
       setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
     } catch (err) {
       setMessages(prev => [
@@ -67,6 +107,19 @@ export default function ChatPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-7rem)]">
+      <div className="flex justify-end pb-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={startNewChat}
+          disabled={loading || historyLoading}
+          className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
+        >
+          <SquarePen className="w-4 h-4 mr-1.5" />
+          New chat
+        </Button>
+      </div>
+
       <div className="flex-1 overflow-y-auto space-y-4 pb-4">
         {messages.map((msg, i) => (
           <div
@@ -93,6 +146,10 @@ export default function ChatPage() {
           </div>
         ))}
 
+        {historyLoading && (
+          <p className="text-center text-xs text-gray-400">Loading conversation…</p>
+        )}
+
         {loading && (
           <div className="flex gap-3 justify-start">
             <div className="w-8 h-8 rounded-full bg-indigo-200 flex items-center justify-center text-sm flex-shrink-0">
@@ -117,12 +174,12 @@ export default function ChatPage() {
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Ask about your finances…"
-          disabled={loading}
+          disabled={loading || historyLoading}
           className="flex-1 rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
         />
         <Button
           onClick={sendMessage}
-          disabled={loading || !input.trim()}
+          disabled={loading || historyLoading || !input.trim()}
           size="icon"
           className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-10 h-10 flex-shrink-0"
         >

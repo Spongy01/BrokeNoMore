@@ -115,6 +115,38 @@ async def _get_graph():
     return _graph
 
 
+def _message_text(content: str | list) -> str:
+    """Plain text of a message; joins text parts if content is a list of Gemini-style parts."""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for part in content:
+        if isinstance(part, str):
+            parts.append(part)
+        elif isinstance(part, dict) and part.get("type", "text") == "text":
+            parts.append(part.get("text", ""))
+    return "".join(parts)
+
+
+async def get_thread_history(thread_id: str) -> list[dict]:
+    """What the user saw in a thread: their messages and the assistant's final text replies.
+
+    Tool messages and AI messages that only carry tool calls are skipped. A thread with
+    no saved state yields an empty list.
+    """
+    graph = await _get_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+    history = []
+    for m in snapshot.values.get("messages", []):
+        if isinstance(m, HumanMessage):
+            history.append({"role": "user", "content": _message_text(m.content)})
+        elif isinstance(m, AIMessage) and not m.tool_calls:
+            text = _message_text(m.content)
+            if text:
+                history.append({"role": "assistant", "content": text})
+    return history
+
+
 async def run_agent(
     user_id: str,
     message: str,

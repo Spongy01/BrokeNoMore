@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
+import { THREAD_ID_KEY } from '@/lib/chat-storage'
 
 interface AuthUser {
   email: string
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function logout() {
     localStorage.removeItem('brokenomore_token')
     localStorage.removeItem('brokenomore_email')
+    localStorage.removeItem(THREAD_ID_KEY)
     document.cookie = 'brokenomore_token=; path=/; max-age=0'
     setToken(null)
     setUser(null)
