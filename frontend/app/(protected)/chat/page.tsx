@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SendHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { MarkdownMessage } from '@/components/chat/MarkdownMessage'
 
 interface Message {
   role: 'user' | 'assistant' | 'error'
@@ -87,7 +88,7 @@ export default function ChatPage() {
                   : 'bg-white border border-indigo-200 text-gray-800 rounded-tl-sm'
               )}
             >
-              {msg.content}
+              {msg.role === 'assistant' ? <MarkdownMessage content={msg.content} /> : msg.content}
             </div>
           </div>
         ))}
