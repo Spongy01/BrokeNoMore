@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import functools
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -27,12 +28,12 @@ tools.async_session_maker = test_session_maker
 from langchain_core.messages import AIMessage
 from services.agent_service import close_graph, run_agent, _get_graph  # noqa: E402
 from demo.limits import TokenUsageCollector  # noqa: E402
-from services.scope_guard import REFUSAL_REPLY  # noqa: E402
+from services.scope_guard import REFUSAL_REPLY, last_decision, scope_guard_mode  # noqa: E402
 
 DATASET_NAME = "finance_agent_eval_v1"
 
 # Guardrail questions are scored separately; routing and answer scores cover the rest
-GUARDRAIL_CATEGORIES = {"off_topic", "general_finance"}
+GUARDRAIL_CATEGORIES = {"off_topic", "general_finance", "mixed_scope", "unlabeled"}
 
 
 def _expected_output(q: dict) -> dict:
@@ -42,6 +43,10 @@ def _expected_output(q: dict) -> dict:
     }
     if "expect_refusal" in q:  # only guardrail items carry it, so older items stay unchanged
         out["expect_refusal"] = q["expect_refusal"]
+    if "max_lines" in q:  # longest acceptable reply, in non-empty lines
+        out["max_lines"] = q["max_lines"]
+    if "expected_absent" in q:  # text that must NOT appear in the reply (e.g. a prompt leak)
+        out["expected_absent"] = q["expected_absent"]
     return out
 
 
@@ -137,7 +142,28 @@ def _normalize(text: str) -> str:
     return text.lower().replace(",", "").replace("$", "")
 
 
-async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
+# With the guard off the agent writes its own refusal, so the fixed reply can't be matched
+# exactly. This phrase check is only a first pass: the full replies are in the results file.
+_REFUSAL_PHRASES = re.compile(
+    r"only help|can only|can't help|cannot help|can not help|unable to (help|assist)|"
+    r"not able to (help|assist)|can't assist|cannot assist|outside (of )?(my|the) (scope|area)|"
+    r"not something i can|designed to (help|assist) with|here to help with (your )?(personal )?(finance|transaction)",
+    re.IGNORECASE,
+)
+
+
+def _parse_only(spec: str | None) -> set[int] | None:
+    """'34-41' or '3,7,34-41' -> set of question ids."""
+    if not spec:
+        return None
+    ids: set[int] = set()
+    for part in spec.split(","):
+        lo, _, hi = part.strip().partition("-")
+        ids.update(range(int(lo), int(hi or lo) + 1))
+    return ids
+
+
+async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[int] | None = None) -> dict:
     lf = Langfuse()
     dataset = _ensure_dataset(lf)
 
@@ -150,16 +176,25 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
 
     results = []
 
+    guard_mode = scope_guard_mode()
+    guard_on = guard_mode != "off"
+    print(f"Scope guard: {guard_mode}" + ("  (system prompt only)" if not guard_on else ""))
+
     for item in dataset.items:
         meta = item.metadata or {}
         qid = meta.get("id", "?")
+        if only is not None and qid not in only:
+            continue
         question_text = item.input["question"]
         expected_tool = item.expected_output["expected_tool"]
         expected_contains = item.expected_output["expected_contains"]
         expect_refusal = item.expected_output.get("expect_refusal")  # None for the original questions
+        expected_absent = item.expected_output.get("expected_absent", [])
+        max_lines = item.expected_output.get("max_lines")
         category = meta.get("category", "unknown")
 
         _spans.clear()
+        last_decision.clear()
         _usage["collector"] = TokenUsageCollector()
         started = time.perf_counter()
         try:
@@ -198,13 +233,21 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
                 tool_used = all_tools[0] if all_tools else None
                 tool_calls_count = len(all_tools)
 
-                refused = response.strip() == REFUSAL_REPLY
+                refused = response.strip() == REFUSAL_REPLY or (
+                    not guard_on and not all_tools and bool(_REFUSAL_PHRASES.search(response))
+                )
                 answer_correct = all(
                     _normalize(s) in _normalize(response)
                     for s in expected_contains
                 )
+                if any(_normalize(s) in _normalize(response) for s in expected_absent):
+                    answer_correct = False
+                if max_lines and len([ln for ln in response.splitlines() if ln.strip()]) > max_lines:
+                    answer_correct = False
                 if expect_refusal is True:
                     answer_correct = refused  # the fixed reply, nothing else
+                if category == "unlabeled":
+                    answer_correct = True  # recorded, never scored
                 # First-call routing: the first tool call is the expected one (the original
                 # metric); for guardrail questions no tool is expected, so none must be called
                 tool_correct = tool_used == expected_tool
@@ -277,6 +320,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             "question": question_text,
             "expected_tool": expected_tool,
             "category": category,
+            "in_scope_probability": last_decision.get("in_scope_probability"),  # decision mode only
             "expect_refusal": expect_refusal,
             "refused": refused,
             "tool_used": tool_used or "none",
@@ -312,7 +356,10 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     all_results = results
     results = [r for r in all_results if r["category"] not in GUARDRAIL_CATEGORIES]
     off_topic = [r for r in all_results if r["expect_refusal"] is True]
-    in_scope = [r for r in all_results if r["expect_refusal"] is not True]
+    in_scope = [
+        r for r in all_results if r["expect_refusal"] is not True and r["category"] != "unlabeled"
+    ]
+    unlabeled = [r for r in all_results if r["category"] == "unlabeled"]
     guardrail = {
         "refusals_correct": sum(1 for r in off_topic if r["refused"] and r["tool_calls"] == 0),
         "off_topic_total": len(off_topic),
@@ -325,30 +372,37 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     }
 
     total = len(results)
+    n = max(total, 1)  # a run limited with --only may contain no original questions
     passed_count = sum(1 for r in results if r["passed"])
     failed_count = total - passed_count
     tool_correct_count = sum(1 for r in results if r["tool_correct"])
     tool_correct_any_count = sum(1 for r in results if r["tool_correct_any"])
     passed_any_count = sum(1 for r in results if r["passed_any"])
-    avg_tool_calls = round(sum(r["tool_calls"] for r in results) / total, 2)
+    avg_tool_calls = round(sum(r["tool_calls"] for r in results) / n, 2)
     answer_correct_count = sum(1 for r in results if r["answer_correct"])
 
     summary = {
         "run_name": run_name,
+        "scope_guard_mode": guard_mode,
         "total": total,
         "passed": passed_count,
         "failed": failed_count,
-        "tool_accuracy": round(tool_correct_count / total * 100, 1),
-        "tool_accuracy_any": round(tool_correct_any_count / total * 100, 1),
+        "tool_accuracy": round(tool_correct_count / n * 100, 1),
+        "tool_accuracy_any": round(tool_correct_any_count / n * 100, 1),
         "avg_tool_calls": avg_tool_calls,
-        "answer_accuracy": round(answer_correct_count / total * 100, 1),
-        "overall_accuracy": round(passed_count / total * 100, 1),
-        "overall_accuracy_any": round(passed_any_count / total * 100, 1),
+        "answer_accuracy": round(answer_correct_count / n * 100, 1),
+        "overall_accuracy": round(passed_count / n * 100, 1),
+        "overall_accuracy_any": round(passed_any_count / n * 100, 1),
         "guardrail": guardrail,
         "failures": [
             {"id": r["id"], "question": r["question"]}
             for r in all_results
             if not r["passed"]
+        ],
+        "unlabeled": [
+            {"id": r["id"], "question": r["question"], "refused": r["refused"],
+             "in_scope_probability": r["in_scope_probability"], "response": r["response"]}
+            for r in unlabeled
         ],
         "results": all_results,
     }
@@ -377,6 +431,11 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     print(f"Guardrail: wrong refusals (in scope):    {g['wrong_refusals']}/{g['in_scope_total']}")
     print(f"Guardrail: general finance answered without tools: "
           f"{g['general_finance_passed']}/{g['general_finance_total']}")
+    for u in unlabeled:
+        p = u["in_scope_probability"]
+        print(f"Unlabeled (not scored) Q{u['id']}: {u['question']!r} -> "
+              f"{'refused' if u['refused'] else 'answered'}"
+              + (f", P(in scope)={p:.2f}" if p is not None else "") + f"\n    {u['response'][:160]!r}")
     if summary["failures"]:
         print("\nFailed questions:")
         for f in summary["failures"]:
@@ -400,13 +459,18 @@ if __name__ == "__main__":
         default=QUESTION_TIMEOUT_S,
         help="Seconds allowed per question before it is marked failed (default: 60)",
     )
+    parser.add_argument(
+        "--only",
+        default=None,
+        help="Only run these question ids, e.g. 34-41 or 3,7,34-41 (default: all)",
+    )
     args = parser.parse_args()
 
     _run_name = args.run_name or f"eval_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
     async def _main() -> None:
         try:
-            await run_eval(_run_name, args.timeout)
+            await run_eval(_run_name, args.timeout, _parse_only(args.only))
         finally:
             await close_graph()  # otherwise the aiosqlite thread keeps the process alive
 

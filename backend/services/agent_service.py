@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from demo.limits import new_usage_collector, record_usage
 from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
-from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope
+from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope, scope_guard_mode
 from tools import (
     TOOL_DEFINITIONS,
     add_transaction,
@@ -98,7 +98,7 @@ def _should_continue(state: MessagesState) -> str:
 async def _guard(state: MessagesState, config: RunnableConfig) -> Command[Literal["call_model", "__end__"]]:
     """Entry node: off-topic messages get the fixed reply and the run ends before the agent.
     Resuming a paused confirmation re-enters call_tools directly, so it never passes through here."""
-    if await check_scope(state["messages"], config):
+    if scope_guard_mode() == "off" or await check_scope(state["messages"], config):
         return Command(goto="call_model")
     return Command(goto=END, update={"messages": [AIMessage(content=REFUSAL_REPLY)]})
 

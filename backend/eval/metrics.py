@@ -42,7 +42,7 @@ def _rate(passed: int, total: int) -> str:
 def main(path: Path) -> None:
     data = json.loads(path.read_text())
     results = data["results"]
-    guardrail_cats = {"off_topic", "general_finance"}
+    guardrail_cats = {"off_topic", "general_finance", "mixed_scope", "unlabeled"}
     original = [r for r in results if r.get("category") not in guardrail_cats]
 
     print(f"\nRun '{data['run_name']}'  ({path.name}, {len(results)} questions)")

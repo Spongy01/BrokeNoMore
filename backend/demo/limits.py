@@ -149,6 +149,10 @@ class TokenUsageCollector(BaseCallbackHandler):
     def __init__(self) -> None:
         self.total_tokens = 0
 
+    def add(self, tokens: int) -> None:
+        """For model calls that don't go through LangChain (the Decisions API guard)."""
+        self.total_tokens += int(tokens or 0)
+
     def on_llm_end(self, response, **kwargs) -> None:
         usage = (response.llm_output or {}).get("token_usage") or {}
         self.total_tokens += int(usage.get("total_tokens") or 0)
