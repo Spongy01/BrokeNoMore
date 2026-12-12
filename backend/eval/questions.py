@@ -96,7 +96,7 @@ QUESTIONS = [
     {
         "id": 14,
         "question": "How much have I spent at Amazon?",
-        "expected_tool": "get_top_merchants",
+        "expected_tool": "execute_custom_sql",
         "expected_contains": ["Amazon", "300"],
         "category": "top_merchants",
     },

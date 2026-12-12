@@ -28,37 +28,55 @@ from services.agent_service import close_graph, run_agent, _get_graph  # noqa: E
 DATASET_NAME = "finance_agent_eval_v1"
 
 
+def _expected_output(q: dict) -> dict:
+    return {
+        "expected_tool": q["expected_tool"],
+        "expected_contains": q["expected_contains"],
+    }
+
+
 def _ensure_dataset(lf: Langfuse):
-    """Create the dataset if needed and add any questions it doesn't have yet (matched by id)."""
+    """Create the dataset if needed, add questions it doesn't have yet (matched by id) and
+    update existing items whose expected output no longer matches questions.py."""
+    existing = {}  # question id -> dataset item
     try:
         dataset = lf.get_dataset(DATASET_NAME)
-        existing_ids = {(item.metadata or {}).get("id") for item in dataset.items}
-        if all(q["id"] in existing_ids for q in QUESTIONS):
-            print(f"Dataset '{DATASET_NAME}' already seeded ({len(dataset.items)} items), skipping.")
-            return dataset
+        existing = {(item.metadata or {}).get("id"): item for item in dataset.items}
     except Exception:
         print(f"Dataset '{DATASET_NAME}' not found, creating...")
         lf.create_dataset(
             name=DATASET_NAME,
             description="Golden Q&A pairs for the BrokeNoMore finance agent eval.",
         )
-        existing_ids = set()
 
+    changed = False
     for q in QUESTIONS:
-        if q["id"] in existing_ids:
-            continue
-        lf.create_dataset_item(
-            dataset_name=DATASET_NAME,
-            input={"question": q["question"]},
-            expected_output={
-                "expected_tool": q["expected_tool"],
-                "expected_contains": q["expected_contains"],
-            },
-            metadata={"category": q["category"], "id": q["id"]},
-        )
+        item = existing.get(q["id"])
+        if item is None:
+            lf.create_dataset_item(
+                dataset_name=DATASET_NAME,
+                input={"question": q["question"]},
+                expected_output=_expected_output(q),
+                metadata={"category": q["category"], "id": q["id"]},
+            )
+            changed = True
+        elif item.expected_output != _expected_output(q):
+            # Passing the existing item's id makes Langfuse update it in place
+            lf.create_dataset_item(
+                dataset_name=DATASET_NAME,
+                id=item.id,
+                input={"question": q["question"]},
+                expected_output=_expected_output(q),
+                metadata={"category": q["category"], "id": q["id"]},
+            )
+            print(f"Updated expected output for Q{q['id']} in the dataset.")
+            changed = True
 
     dataset = lf.get_dataset(DATASET_NAME)
-    print(f"Dataset '{DATASET_NAME}' now has {len(dataset.items)} items.")
+    if not changed:
+        print(f"Dataset '{DATASET_NAME}' already up to date ({len(dataset.items)} items).")
+    else:
+        print(f"Dataset '{DATASET_NAME}' now has {len(dataset.items)} items.")
     return dataset
 
 
@@ -116,24 +134,41 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
                 )
                 messages = state.values.get("messages", [])
 
-                tool_used = None
-                for msg in messages:
-                    if isinstance(msg, AIMessage) and msg.tool_calls:
-                        tool_used = msg.tool_calls[0]["name"]
-                        break
+                all_tools = [
+                    tc["name"]
+                    for msg in messages
+                    if isinstance(msg, AIMessage)
+                    for tc in msg.tool_calls
+                ]
+                tool_used = all_tools[0] if all_tools else None
+                tool_calls_count = len(all_tools)
 
-                tool_correct = tool_used == expected_tool
                 answer_correct = all(
                     _normalize(s) in _normalize(response)
                     for s in expected_contains
                 )
+                # First-call routing: the first tool call is the expected one (the original metric)
+                tool_correct = tool_used == expected_tool
+                # Any-call routing: the expected tool was called at some point, or the agent
+                # fell back to the SQL sandbox and still produced a correct answer
+                tool_correct_any = expected_tool in all_tools or (
+                    "execute_custom_sql" in all_tools and answer_correct
+                )
                 passed = tool_correct and answer_correct
+                passed_any = tool_correct_any and answer_correct
 
                 lf.create_score(
                     trace_id=trace_id,
                     name="tool_routing",
                     value=1.0 if tool_correct else 0.0,
                     comment=f"called={tool_used or 'none'}, expected={expected_tool}",
+                    metadata={"category": category},
+                )
+                lf.create_score(
+                    trace_id=trace_id,
+                    name="tool_routing_any",
+                    value=1.0 if tool_correct_any else 0.0,
+                    comment=f"calls={all_tools or 'none'}, expected={expected_tool}",
                     metadata={"category": category},
                 )
                 lf.create_score(
@@ -146,16 +181,22 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         except TimeoutError:
             response = f"ERROR: timed out after {timeout}s"
             tool_used = None
+            tool_calls_count = 0
             tool_correct = False
+            tool_correct_any = False
             answer_correct = False
             passed = False
+            passed_any = False
 
         except Exception as exc:
             response = f"ERROR: {exc}"
             tool_used = None
+            tool_calls_count = 0
             tool_correct = False
+            tool_correct_any = False
             answer_correct = False
             passed = False
+            passed_any = False
 
         result = {
             "id": qid,
@@ -163,9 +204,12 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             "expected_tool": expected_tool,
             "tool_used": tool_used or "none",
             "tool_correct": tool_correct,
+            "tool_correct_any": tool_correct_any,
+            "tool_calls": tool_calls_count,
             "answer_correct": answer_correct,
             "response": response,
             "passed": passed,
+            "passed_any": passed_any,
         }
         results.append(result)
 
@@ -183,6 +227,9 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     passed_count = sum(1 for r in results if r["passed"])
     failed_count = total - passed_count
     tool_correct_count = sum(1 for r in results if r["tool_correct"])
+    tool_correct_any_count = sum(1 for r in results if r["tool_correct_any"])
+    passed_any_count = sum(1 for r in results if r["passed_any"])
+    avg_tool_calls = round(sum(r["tool_calls"] for r in results) / total, 2)
     answer_correct_count = sum(1 for r in results if r["answer_correct"])
 
     summary = {
@@ -191,8 +238,11 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         "passed": passed_count,
         "failed": failed_count,
         "tool_accuracy": round(tool_correct_count / total * 100, 1),
+        "tool_accuracy_any": round(tool_correct_any_count / total * 100, 1),
+        "avg_tool_calls": avg_tool_calls,
         "answer_accuracy": round(answer_correct_count / total * 100, 1),
         "overall_accuracy": round(passed_count / total * 100, 1),
+        "overall_accuracy_any": round(passed_any_count / total * 100, 1),
         "failures": [
             {"id": r["id"], "question": r["question"]}
             for r in results
@@ -214,9 +264,12 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     print(f"Total:           {total}")
     print(f"Passed:          {passed_count}")
     print(f"Failed:          {failed_count}")
-    print(f"Tool accuracy:   {summary['tool_accuracy']}%")
+    print(f"First-call routing: {tool_correct_count}/{total} ({summary['tool_accuracy']}%)")
+    print(f"Any-call routing:   {tool_correct_any_count}/{total} ({summary['tool_accuracy_any']}%)")
+    print(f"Avg tool calls:     {avg_tool_calls}")
     print(f"Answer accuracy: {summary['answer_accuracy']}%")
-    print(f"Overall:         {summary['overall_accuracy']}%")
+    print(f"Overall:         {summary['overall_accuracy']}%  (first-call routing and answer)")
+    print(f"Overall (any):   {summary['overall_accuracy_any']}%  (any-call routing and answer)")
     if summary["failures"]:
         print("\nFailed questions:")
         for f in summary["failures"]:

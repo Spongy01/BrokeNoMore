@@ -39,6 +39,8 @@ SYSTEM_PROMPT = (
     "Respond conversationally and helpfully. "
     "The user's transactions can span several years. Do not assume a year: only "
     "filter by date when the user names a period, and otherwise query across all dates. "
+    "When no period is named, \"total\", \"all\" or \"overall\" means all time; only use the "
+    "current month when the user asks about this month. "
     "Once a tool result answers the question, answer immediately instead of re-verifying it. "
     "Never ask the user for their user ID — it is handled automatically. "
     "Always call a tool before answering any financial question; never answer from memory. "
@@ -225,6 +227,48 @@ async def get_thread_history(thread_id: str) -> dict:
     return {"messages": messages, "pending_transactions": _pending_from_snapshot(snapshot)}
 
 
+async def _answer_at_step_limit(graph, thread_id: str, config: dict) -> list:
+    """One last model call with tool calls disabled, so the agent answers from what it has.
+
+    The final reply is saved to the thread so history and later turns stay consistent.
+    Returns the full message list, or [] if the model still produced no text.
+    """
+    snapshot = await graph.aget_state(_thread_config(thread_id))
+    messages = list(snapshot.values.get("messages", []))
+
+    last = messages[-1] if messages else None
+    if isinstance(last, AIMessage) and not last.tool_calls:
+        # Already answered; the limit was hit right after the final reply
+        return messages if _message_text(last.content) else []
+
+    # A tool call the graph never got to run would be a dangling function call: close it out
+    closing = []
+    if isinstance(last, AIMessage) and last.tool_calls:
+        closing = [
+            ToolMessage(
+                content=json.dumps({"error": "Not run: step limit reached."}),
+                name=tc["name"],
+                tool_call_id=tc["id"],
+            )
+            for tc in last.tool_calls
+        ]
+
+    system = (
+        _system_prompt()
+        + " You have run out of steps. Do not call any more tools: answer now using only the "
+        "tool results already in this conversation."
+    )
+    model = _model.model_copy(update={"system_prompt": system, "allow_tool_calls": False})
+    final = await model.ainvoke(messages + closing, config={"callbacks": config["callbacks"]})
+    if not _message_text(final.content):
+        return []
+
+    await graph.aupdate_state(
+        _thread_config(thread_id), {"messages": closing + [final]}, as_node="call_model"
+    )
+    return messages + closing + [final]
+
+
 async def _run_graph(
     user_id: str,
     thread_id: str,
@@ -243,19 +287,17 @@ async def _run_graph(
         langfuse_handler = LangfuseCallbackHandler(
             trace_context=TraceContext(trace_id=trace.trace_id, parent_span_id=trace.id),
         )
+        config = {
+            "configurable": {"thread_id": thread_id, "user_id": user_id},
+            "recursion_limit": 10,
+            "callbacks": [langfuse_handler],
+        }
         try:
-            result = await graph.ainvoke(
-                graph_input,
-                config={
-                    "configurable": {"thread_id": thread_id, "user_id": user_id},
-                    "recursion_limit": 10,
-                    "callbacks": [langfuse_handler],
-                },
-            )
+            result = await graph.ainvoke(graph_input, config=config)
             messages = result["messages"]
         except GraphRecursionError:
-            # Agent kept calling tools without answering; return the fallback, not a 500
-            messages = []
+            # Out of steps: answer from the tool results already gathered (tools turned off)
+            messages = await _answer_at_step_limit(graph, thread_id, config)
 
         pending = _pending_from_snapshot(await graph.aget_state(_thread_config(thread_id)))
 

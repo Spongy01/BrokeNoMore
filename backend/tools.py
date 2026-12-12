@@ -182,7 +182,11 @@ async def execute_custom_sql(user_id: str, sql_query: str) -> dict:
 TOOL_DEFINITIONS = [
     {
         "name": "get_spending_by_category",
-        "description": "Returns total spending grouped by category for a user.",
+        "description": (
+            "Returns total spending grouped by category (type of spending, e.g. Food & Dining, "
+            "Shopping), not by store or merchant. Use for 'how much did I spend on <category>' "
+            "and 'which category do I spend the most on'."
+        ),
         "parameters": {
             "type": "object",
             "properties": {},
@@ -209,7 +213,11 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "get_top_merchants",
-        "description": "Returns the top merchants by total spend for a user.",
+        "description": (
+            "Returns the top merchants (stores / who the money was paid to) by total spend. "
+            "Use for 'where do I spend the most', 'which stores' and 'who do I spend the most with'. "
+            "It ranks merchants; it cannot look up one specific merchant."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
