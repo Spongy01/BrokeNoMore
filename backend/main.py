@@ -10,12 +10,14 @@ from database import init_db
 from models import PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
 from routers import transactions, query
 from routers.auth import router as auth_router
+from services.agent_service import close_graph
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
     yield
+    await close_graph()  # close the checkpointer connection so the process can exit
 
 
 app = FastAPI(title="BrokeNoMore API", version="2.0.0", lifespan=lifespan)

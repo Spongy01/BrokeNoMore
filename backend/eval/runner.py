@@ -65,6 +65,11 @@ def _ensure_dataset(lf: Langfuse):
 QUESTION_TIMEOUT_S = 60
 
 
+def _normalize(text: str) -> str:
+    """Lowercase and drop commas and '$' so '$2,000.00' matches an expected '2000'."""
+    return text.lower().replace(",", "").replace("$", "")
+
+
 async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     lf = Langfuse()
     dataset = _ensure_dataset(lf)
@@ -119,7 +124,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
 
                 tool_correct = tool_used == expected_tool
                 answer_correct = all(
-                    s.lower() in response.lower()
+                    _normalize(s) in _normalize(response)
                     for s in expected_contains
                 )
                 passed = tool_correct and answer_correct
