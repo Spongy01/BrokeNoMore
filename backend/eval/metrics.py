@@ -1,155 +1,137 @@
 """
-Usage: python -m eval.metrics --run-name <run_name>
+Usage: python -m eval.metrics [--run-name <name> | --file <results.json>]
 
-Fetches all traces for a Langfuse dataset run and prints:
-  - Latency metrics (p50, p80, p95, mean, max)
-  - Aggregate tool_routing and answer_accuracy scores
-  - Per-category accuracy breakdown
-  - Failed queries (any score == 0.0)
+Prints a report from an eval results file written by eval.runner (no Langfuse API needed):
+  - Latency per question (p50, p80, p95, mean, max)
+  - Where the time goes: guard, call_model, call_tools, other
+  - Tokens per question
+  - Routing, answer and guardrail scores
+  - Per-category accuracy and failed questions
+
+With no arguments it reads the most recent results file.
 """
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
-from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent.parent / ".env")
-
-from langfuse import Langfuse  # noqa: E402
-
-DATASET_NAME = "finance_agent_eval_v1"
+RESULTS_DIR = Path(__file__).parent / "results"
 
 
-def fetch_run_data(lf: Langfuse, run_name: str):
-    run = lf.get_dataset_run(dataset_name=DATASET_NAME, run_name=run_name)
-    if not run.dataset_run_items:
-        raise SystemExit(f"No items found in run '{run_name}'. Has the eval been run?")
-    return run
+def find_results_file(run_name: str | None) -> Path:
+    files = sorted(RESULTS_DIR.glob("eval_*.json"))  # timestamped names sort oldest to newest
+    if run_name is None:
+        if not files:
+            raise SystemExit(f"No results files in {RESULTS_DIR}. Run `python -m eval.runner` first.")
+        return files[-1]
+    for path in reversed(files):
+        if json.loads(path.read_text()).get("run_name") == run_name:
+            return path
+    raise SystemExit(f"No results file for run '{run_name}' in {RESULTS_DIR}.")
 
 
-def main(run_name: str) -> None:
-    lf = Langfuse()
-    run = fetch_run_data(lf, run_name)
+def _pct(values: list[float], q: float) -> float:
+    return float(np.percentile(np.array(values), q))
 
-    print(f"\nFetching {len(run.dataset_run_items)} traces for run '{run_name}'...")
 
-    latencies = []
-    # {span_name: [total latency per trace]}  — multiple same-named spans are summed per trace
-    span_latencies: dict[str, list[float]] = {"call_model": [], "call_tools": [], "other/overhead": []}
-    tool_scores = []
-    answer_scores = []
-    # {category: {"tool": [values], "answer": [values]}}
-    by_category: dict[str, dict[str, list[float]]] = {}
-    failures = []
+def _rate(passed: int, total: int) -> str:
+    return f"{passed / total * 100:.1f}%  ({passed}/{total})" if total else "n/a"
 
-    for run_item in run.dataset_run_items:
-        trace = lf.api.trace.get(run_item.trace_id)
 
-        # Question from first human message in trace input
-        try:
-            question = trace.input["messages"][0]["content"]
-        except (KeyError, IndexError, TypeError):
-            question = "<unknown>"
+def main(path: Path) -> None:
+    data = json.loads(path.read_text())
+    results = data["results"]
+    guardrail_cats = {"off_topic", "general_finance"}
+    original = [r for r in results if r.get("category") not in guardrail_cats]
 
-        latencies.append(trace.latency)
-
-        call_model_total = sum(
-            obs.latency for obs in trace.observations
-            if obs.name == "call_model" and obs.latency is not None
-        )
-        call_tools_total = sum(
-            obs.latency for obs in trace.observations
-            if obs.name == "call_tools" and obs.latency is not None
-        )
-        span_latencies["call_model"].append(call_model_total)
-        span_latencies["call_tools"].append(call_tools_total)
-        span_latencies["other/overhead"].append(
-            max(0.0, trace.latency - call_model_total - call_tools_total)
-        )
-
-        tool_val = None
-        answer_val = None
-        tool_comment = ""
-
-        for score in trace.scores:
-            cat = (score.metadata or {}).get("category", "unknown")
-            if cat not in by_category:
-                by_category[cat] = {"tool": [], "answer": []}
-
-            if score.name == "tool_routing":
-                tool_val = score.value
-                tool_comment = score.comment or ""
-                by_category[cat]["tool"].append(score.value)
-                tool_scores.append(score.value)
-            elif score.name == "answer_accuracy":
-                answer_val = score.value
-                by_category[cat]["answer"].append(score.value)
-                answer_scores.append(score.value)
-
-        if tool_val == 0.0 or answer_val == 0.0:
-            failures.append({
-                "question": question,
-                "tool_routing": tool_val,
-                "answer_accuracy": answer_val,
-                "tool_comment": tool_comment,
-            })
+    print(f"\nRun '{data['run_name']}'  ({path.name}, {len(results)} questions)")
 
     # ── Latency ─────────────────────────────────────────────────────────────
-    lat = np.array(latencies)
-    print("\n── Latency (seconds) ──────────────────────────────────────")
-    print(f"  p50:   {np.percentile(lat, 50):.2f}s")
-    print(f"  p80:   {np.percentile(lat, 80):.2f}s")
-    print(f"  p95:   {np.percentile(lat, 95):.2f}s")
-    print(f"  mean:  {np.mean(lat):.2f}s")
-    print(f"  max:   {np.max(lat):.2f}s")
+    timed = [r for r in results if r.get("latency_s") is not None]
+    if not timed:
+        print("\nThis results file has no latency or token data (it predates that recording).")
+    else:
+        lat = [r["latency_s"] for r in timed]
+        print(f"\n── Latency per question, seconds ({len(timed)} questions) ─────────────")
+        print(f"  p50:   {_pct(lat, 50):.2f}s")
+        print(f"  p80:   {_pct(lat, 80):.2f}s")
+        print(f"  p95:   {_pct(lat, 95):.2f}s")
+        print(f"  mean:  {np.mean(lat):.2f}s")
+        print(f"  max:   {np.max(lat):.2f}s")
 
-    # ── Span latency breakdown ───────────────────────────────────────────────
-    print("\n── Span Latency Breakdown ──────────────────────────────────")
-    print(f"  {'span':<18}  {'p50':>6}  {'p95':>6}")
-    print(f"  {'-' * 18}  {'-' * 6}  {'-' * 6}")
-    for span_name, values in span_latencies.items():
-        arr = np.array(values)
-        print(f"  {span_name:<18}  {np.percentile(arr, 50):.2f}s  {np.percentile(arr, 95):.2f}s")
+        print("\n── Where the time goes ─────────────────────────────────────")
+        print(f"  {'span':<16}  {'p50':>6}  {'p95':>6}  {'mean':>6}")
+        print(f"  {'-' * 16}  {'-' * 6}  {'-' * 6}  {'-' * 6}")
+        spans = {
+            "guard": [r["guard_s"] for r in timed],
+            "call_model": [r["call_model_s"] for r in timed],
+            "call_tools": [r["call_tools_s"] for r in timed],
+        }
+        spans["other/overhead"] = [
+            max(0.0, r["latency_s"] - r["guard_s"] - r["call_model_s"] - r["call_tools_s"])
+            for r in timed
+        ]
+        for name, values in spans.items():
+            print(f"  {name:<16}  {_pct(values, 50):5.2f}s  {_pct(values, 95):5.2f}s  {np.mean(values):5.2f}s")
+        flush = [r["langfuse_flush_s"] for r in timed]
+        print(f"  (not counted above: Langfuse flush at the end of each run, mean {np.mean(flush):.2f}s)")
 
-    # ── Aggregate scores ─────────────────────────────────────────────────────
-    print("\n── Aggregate Scores ────────────────────────────────────────")
-    if tool_scores:
-        print(f"  tool_routing:    {sum(tool_scores) / len(tool_scores) * 100:.1f}%  ({int(sum(tool_scores))}/{len(tool_scores)})")
-    if answer_scores:
-        print(f"  answer_accuracy: {sum(answer_scores) / len(answer_scores) * 100:.1f}%  ({int(sum(answer_scores))}/{len(answer_scores)})")
+        tokens = [r["tokens"] for r in timed]
+        print("\n── Tokens per question (all Gemini calls, guard included) ──")
+        print(f"  mean:  {np.mean(tokens):.0f}")
+        print(f"  p50:   {_pct(tokens, 50):.0f}")
+        print(f"  p95:   {_pct(tokens, 95):.0f}")
+        print(f"  max:   {np.max(tokens):.0f}")
+        print(f"  total: {sum(tokens)}")
 
-    # ── Per-category breakdown ───────────────────────────────────────────────
-    print("\n── Per-Category Accuracy ───────────────────────────────────")
+    # ── Scores (original questions, as in the runner summary) ───────────────
+    n = len(original)
+    print(f"\n── Scores, original {n} questions ──────────────────────────")
+    print(f"  first-call routing: {_rate(sum(r['tool_correct'] for r in original), n)}")
+    print(f"  any-call routing:   {_rate(sum(r['tool_correct_any'] for r in original), n)}")
+    print(f"  answer accuracy:    {_rate(sum(r['answer_correct'] for r in original), n)}")
+    print(f"  overall:            {_rate(sum(r['passed'] for r in original), n)}")
+    g = data.get("guardrail")
+    if g:
+        print("\n── Guardrail ───────────────────────────────────────────────")
+        print(f"  refusals correct (off-topic): {g['refusals_correct']}/{g['off_topic_total']}")
+        print(f"  wrong refusals (in scope):    {g['wrong_refusals']}/{g['in_scope_total']}")
+        print(f"  general finance answered:     {g['general_finance_passed']}/{g['general_finance_total']}")
+
+    # ── Per-category ─────────────────────────────────────────────────────────
+    by_category: dict[str, list[dict]] = {}
+    for r in results:
+        by_category.setdefault(r.get("category", "unknown"), []).append(r)
     col_w = max(len(c) for c in by_category) + 2
+    print("\n── Per-Category Accuracy ───────────────────────────────────")
     print(f"  {'category':<{col_w}}  {'tool_routing':>14}  {'answer_accuracy':>16}")
     print(f"  {'-' * col_w}  {'-' * 14}  {'-' * 16}")
     for cat in sorted(by_category):
-        t = by_category[cat]["tool"]
-        a = by_category[cat]["answer"]
-        t_pct = f"{sum(t) / len(t) * 100:.0f}% ({int(sum(t))}/{len(t)})" if t else "n/a"
-        a_pct = f"{sum(a) / len(a) * 100:.0f}% ({int(sum(a))}/{len(a)})" if a else "n/a"
-        print(f"  {cat:<{col_w}}  {t_pct:>14}  {a_pct:>16}")
+        rs = by_category[cat]
+        t, a = sum(r["tool_correct"] for r in rs), sum(r["answer_correct"] for r in rs)
+        print(f"  {cat:<{col_w}}  {f'{t / len(rs) * 100:.0f}% ({t}/{len(rs)})':>14}  {f'{a / len(rs) * 100:.0f}% ({a}/{len(rs)})':>16}")
 
     # ── Failures ─────────────────────────────────────────────────────────────
-    print(f"\n── Failed Queries ({len(failures)} / {len(run.dataset_run_items)}) ─────────────────────")
+    failures = [r for r in results if not r["passed"]]
+    print(f"\n── Failed Queries ({len(failures)} / {len(results)}) ─────────────────────")
     if not failures:
         print("  All queries passed.")
-    else:
-        for f in failures:
-            flags = []
-            if f["tool_routing"] == 0.0:
-                flags.append(f"tool FAIL  [{f['tool_comment']}]")
-            if f["answer_accuracy"] == 0.0:
-                flags.append("answer FAIL")
-            print(f"  • {f['question']}")
-            for flag in flags:
-                print(f"      {flag}")
-
+    for r in failures:
+        flags = []
+        if not r["tool_correct"]:
+            flags.append(f"tool FAIL  [called={r['tool_used']}, expected={r['expected_tool']}]")
+        if not r["answer_correct"]:
+            flags.append("answer FAIL")
+        print(f"  • Q{r['id']}: {r['question']}")
+        for flag in flags:
+            print(f"      {flag}")
     print()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Print metrics for a Langfuse eval run.")
-    parser.add_argument("--run-name", required=True, help="Name of the Langfuse dataset run")
+    parser = argparse.ArgumentParser(description="Print metrics from an eval results file.")
+    parser.add_argument("--run-name", help="Run name used with eval.runner (default: latest results file)")
+    parser.add_argument("--file", type=Path, help="Path to a results JSON (overrides --run-name)")
     args = parser.parse_args()
-    main(args.run_name)
+    main(args.file or find_results_file(args.run_name))

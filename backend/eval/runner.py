@@ -1,6 +1,8 @@
 import argparse
 import asyncio
+import functools
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -24,6 +26,7 @@ tools.async_session_maker = test_session_maker
 
 from langchain_core.messages import AIMessage
 from services.agent_service import close_graph, run_agent, _get_graph  # noqa: E402
+from demo.limits import TokenUsageCollector  # noqa: E402
 from services.scope_guard import REFUSAL_REPLY  # noqa: E402
 
 DATASET_NAME = "finance_agent_eval_v1"
@@ -89,6 +92,45 @@ def _ensure_dataset(lf: Langfuse):
 
 QUESTION_TIMEOUT_S = 60
 
+# Per-question timing and token counts, recorded here instead of read back from Langfuse.
+# The agent code is wrapped (not changed): each wrapper adds its elapsed time to _spans.
+_spans: dict[str, float] = {}
+_usage = {"collector": None}
+
+
+def _timed(name: str, fn):
+    @functools.wraps(fn)  # LangGraph reads the node's signature to pass `config`
+    async def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        try:
+            return await fn(*args, **kwargs)
+        finally:
+            _spans[name] = _spans.get(name, 0.0) + time.perf_counter() - start
+    return wrapper
+
+
+async def _discard_usage(user_id, collector) -> None:
+    """The agent hands its token counter to record_usage (demo limits); the eval reads it itself."""
+
+
+def _install_timers() -> None:
+    import services.agent_service as svc
+    svc.check_scope = _timed("guard", svc.check_scope)
+    svc._call_model = _timed("call_model", svc._call_model)
+    svc._call_tools = _timed("call_tools", svc._call_tools)
+    svc.new_usage_collector = lambda: _usage["collector"]
+    svc.record_usage = _discard_usage
+    # run_agent flushes Langfuse before returning (a blocking network call); time it so it can
+    # be left out of the latency of the agent itself
+    flush = svc._langfuse.flush
+    def timed_flush(*args, **kwargs):
+        start = time.perf_counter()
+        try:
+            return flush(*args, **kwargs)
+        finally:
+            _spans["langfuse_flush"] = _spans.get("langfuse_flush", 0.0) + time.perf_counter() - start
+    svc._langfuse.flush = timed_flush
+
 
 def _normalize(text: str) -> str:
     """Lowercase and drop commas and '$' so '$2,000.00' matches an expected '2000'."""
@@ -104,6 +146,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     # Ensure a fresh graph is built against the patched session maker
     import services.agent_service as svc
     svc._graph = None
+    _install_timers()
 
     results = []
 
@@ -116,6 +159,9 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         expect_refusal = item.expected_output.get("expect_refusal")  # None for the original questions
         category = meta.get("category", "unknown")
 
+        _spans.clear()
+        _usage["collector"] = TokenUsageCollector()
+        started = time.perf_counter()
         try:
             async with asyncio.timeout(timeout):
                 thread_id = str(uuid4())
@@ -124,6 +170,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
                     message=question_text,
                     thread_id=thread_id,
                 )
+                elapsed = time.perf_counter() - started
 
                 # Link this trace to the dataset item under the named run.
                 # Must run in a thread — the sync Fern HTTP client conflicts with
@@ -194,6 +241,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
                 )
 
         except TimeoutError:
+            elapsed = None
             response = f"ERROR: timed out after {timeout}s"
             tool_used = None
             tool_calls_count = 0
@@ -205,6 +253,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             passed_any = False
 
         except Exception as exc:
+            elapsed = None
             response = f"ERROR: {exc}"
             tool_used = None
             tool_calls_count = 0
@@ -214,6 +263,14 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             answer_correct = False
             passed = False
             passed_any = False
+
+        # Timing is only meaningful for questions that finished; errors and timeouts get none
+        finished = not response.startswith("ERROR:")
+        flush_s = _spans.get("langfuse_flush", 0.0)
+        latency_s = elapsed - flush_s if finished else None
+        guard_s = _spans.get("guard", 0.0)
+        call_model_s = _spans.get("call_model", 0.0)
+        call_tools_s = _spans.get("call_tools", 0.0)
 
         result = {
             "id": qid,
@@ -230,6 +287,14 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             "response": response,
             "passed": passed,
             "passed_any": passed_any,
+            # seconds, run_agent start to finish, minus the Langfuse flush at its end
+            "latency_s": round(latency_s, 3) if finished else None,
+            "guard_s": round(guard_s, 3) if finished else None,
+            "call_model_s": round(call_model_s, 3) if finished else None,
+            "call_tools_s": round(call_tools_s, 3) if finished else None,
+            "langfuse_flush_s": round(flush_s, 3) if finished else None,
+            # every Gemini call of the run, the guard's included
+            "tokens": _usage["collector"].total_tokens if finished else None,
         }
         results.append(result)
 
@@ -317,6 +382,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         for f in summary["failures"]:
             print(f"  Q{f['id']:02d}: {f['question']}")
     print(f"\nResults saved to: {output_path}")
+    print(f"Latency and token report: python -m eval.metrics --run-name {run_name}")
 
     return summary
 
