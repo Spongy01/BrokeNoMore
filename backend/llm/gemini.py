@@ -73,14 +73,42 @@ class GeminiProvider(BaseLLMProvider):
         ]
         return [t.Tool(function_declarations=declarations)]
 
+    @staticmethod
+    def _usage(response) -> dict:
+        meta = response.usage_metadata
+        if not meta:
+            return {}
+        return {
+            "prompt_tokens": meta.prompt_token_count or 0,
+            "completion_tokens": meta.candidates_token_count or 0,
+            "total_tokens": meta.total_token_count or 0,
+        }
+
     async def chat(
         self,
         history: list[dict],
         tools: list[dict],
         system_prompt: str,
         allow_tool_calls: bool = True,
+        response_schema=None,
     ) -> LLMResponse:
         normalized_history = self.normalize_history(history)
+
+        if response_schema is not None:
+            # Structured output: JSON matching the schema, no tools, no thinking (small, fast call)
+            response = await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=normalized_history,
+                config=t.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    temperature=0,
+                    thinking_config=t.ThinkingConfig(thinking_budget=0),
+                ),
+            )
+            return LLMResponse(text=response.text, tool_call=None, usage=self._usage(response))
+
         normalized_tools = self.normalize_tools(tools)
 
         config = t.GenerateContentConfig(
@@ -101,13 +129,7 @@ class GeminiProvider(BaseLLMProvider):
             config=config,
         )
 
-        usage = {}
-        if response.usage_metadata:
-            usage = {
-                "prompt_tokens": response.usage_metadata.prompt_token_count or 0,
-                "completion_tokens": response.usage_metadata.candidates_token_count or 0,
-                "total_tokens": response.usage_metadata.total_token_count or 0,
-            }
+        usage = self._usage(response)
 
         if response.function_calls:
             fc = response.function_calls[0]

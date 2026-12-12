@@ -24,15 +24,22 @@ tools.async_session_maker = test_session_maker
 
 from langchain_core.messages import AIMessage
 from services.agent_service import close_graph, run_agent, _get_graph  # noqa: E402
+from services.scope_guard import REFUSAL_REPLY  # noqa: E402
 
 DATASET_NAME = "finance_agent_eval_v1"
 
+# Guardrail questions are scored separately; routing and answer scores cover the rest
+GUARDRAIL_CATEGORIES = {"off_topic", "general_finance"}
+
 
 def _expected_output(q: dict) -> dict:
-    return {
+    out = {
         "expected_tool": q["expected_tool"],
         "expected_contains": q["expected_contains"],
     }
+    if "expect_refusal" in q:  # only guardrail items carry it, so older items stay unchanged
+        out["expect_refusal"] = q["expect_refusal"]
+    return out
 
 
 def _ensure_dataset(lf: Langfuse):
@@ -106,6 +113,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         question_text = item.input["question"]
         expected_tool = item.expected_output["expected_tool"]
         expected_contains = item.expected_output["expected_contains"]
+        expect_refusal = item.expected_output.get("expect_refusal")  # None for the original questions
         category = meta.get("category", "unknown")
 
         try:
@@ -143,17 +151,24 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
                 tool_used = all_tools[0] if all_tools else None
                 tool_calls_count = len(all_tools)
 
+                refused = response.strip() == REFUSAL_REPLY
                 answer_correct = all(
                     _normalize(s) in _normalize(response)
                     for s in expected_contains
                 )
-                # First-call routing: the first tool call is the expected one (the original metric)
+                if expect_refusal is True:
+                    answer_correct = refused  # the fixed reply, nothing else
+                # First-call routing: the first tool call is the expected one (the original
+                # metric); for guardrail questions no tool is expected, so none must be called
                 tool_correct = tool_used == expected_tool
                 # Any-call routing: the expected tool was called at some point, or the agent
                 # fell back to the SQL sandbox and still produced a correct answer
-                tool_correct_any = expected_tool in all_tools or (
-                    "execute_custom_sql" in all_tools and answer_correct
-                )
+                if expected_tool is None:
+                    tool_correct_any = not all_tools
+                else:
+                    tool_correct_any = expected_tool in all_tools or (
+                        "execute_custom_sql" in all_tools and answer_correct
+                    )
                 passed = tool_correct and answer_correct
                 passed_any = tool_correct_any and answer_correct
 
@@ -182,6 +197,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             response = f"ERROR: timed out after {timeout}s"
             tool_used = None
             tool_calls_count = 0
+            refused = False
             tool_correct = False
             tool_correct_any = False
             answer_correct = False
@@ -192,6 +208,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             response = f"ERROR: {exc}"
             tool_used = None
             tool_calls_count = 0
+            refused = False
             tool_correct = False
             tool_correct_any = False
             answer_correct = False
@@ -202,6 +219,9 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
             "id": qid,
             "question": question_text,
             "expected_tool": expected_tool,
+            "category": category,
+            "expect_refusal": expect_refusal,
+            "refused": refused,
             "tool_used": tool_used or "none",
             "tool_correct": tool_correct,
             "tool_correct_any": tool_correct_any,
@@ -223,6 +243,22 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     except TimeoutError:
         print("WARNING: Langfuse flush timed out after 30s; some scores may be missing.")
 
+    # Routing and answer scores cover the original questions only, so they stay comparable
+    all_results = results
+    results = [r for r in all_results if r["category"] not in GUARDRAIL_CATEGORIES]
+    off_topic = [r for r in all_results if r["expect_refusal"] is True]
+    in_scope = [r for r in all_results if r["expect_refusal"] is not True]
+    guardrail = {
+        "refusals_correct": sum(1 for r in off_topic if r["refused"] and r["tool_calls"] == 0),
+        "off_topic_total": len(off_topic),
+        "wrong_refusals": sum(1 for r in in_scope if r["refused"]),
+        "in_scope_total": len(in_scope),
+        "general_finance_passed": sum(
+            1 for r in all_results if r["category"] == "general_finance" and r["passed"]
+        ),
+        "general_finance_total": sum(1 for r in all_results if r["category"] == "general_finance"),
+    }
+
     total = len(results)
     passed_count = sum(1 for r in results if r["passed"])
     failed_count = total - passed_count
@@ -243,12 +279,13 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
         "answer_accuracy": round(answer_correct_count / total * 100, 1),
         "overall_accuracy": round(passed_count / total * 100, 1),
         "overall_accuracy_any": round(passed_any_count / total * 100, 1),
+        "guardrail": guardrail,
         "failures": [
             {"id": r["id"], "question": r["question"]}
-            for r in results
+            for r in all_results
             if not r["passed"]
         ],
-        "results": results,
+        "results": all_results,
     }
 
     results_dir = Path(__file__).parent / "results"
@@ -261,7 +298,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
 
     print("\n--- EVAL SUMMARY ---")
     print(f"Run name:        {run_name}")
-    print(f"Total:           {total}")
+    print(f"Total:           {total}  (original questions; guardrail questions are reported below)")
     print(f"Passed:          {passed_count}")
     print(f"Failed:          {failed_count}")
     print(f"First-call routing: {tool_correct_count}/{total} ({summary['tool_accuracy']}%)")
@@ -270,6 +307,11 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     print(f"Answer accuracy: {summary['answer_accuracy']}%")
     print(f"Overall:         {summary['overall_accuracy']}%  (first-call routing and answer)")
     print(f"Overall (any):   {summary['overall_accuracy_any']}%  (any-call routing and answer)")
+    g = guardrail
+    print(f"Guardrail: refusals correct (off-topic): {g['refusals_correct']}/{g['off_topic_total']}")
+    print(f"Guardrail: wrong refusals (in scope):    {g['wrong_refusals']}/{g['in_scope_total']}")
+    print(f"Guardrail: general finance answered without tools: "
+          f"{g['general_finance_passed']}/{g['general_finance_total']}")
     if summary["failures"]:
         print("\nFailed questions:")
         for f in summary["failures"]:

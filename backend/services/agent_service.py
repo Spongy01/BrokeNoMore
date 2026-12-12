@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import date
+from typing import Literal
 
 import aiosqlite
 from fastapi import HTTPException, status
@@ -20,6 +21,7 @@ from pydantic import ValidationError
 from demo.limits import new_usage_collector, record_usage
 from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
+from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope
 from tools import (
     TOOL_DEFINITIONS,
     add_transaction,
@@ -45,13 +47,16 @@ SYSTEM_PROMPT = (
     "current month when the user asks about this month. "
     "Once a tool result answers the question, answer immediately instead of re-verifying it. "
     "Never ask the user for their user ID — it is handled automatically. "
-    "Always call a tool before answering any financial question; never answer from memory. "
+    "Always call a tool before answering a question about the user's own transactions or "
+    "spending; never answer those from memory. General personal finance questions (for example "
+    "how a Roth IRA works) need no tool: answer them directly. "
     "Prefer the specific tools (get_spending_by_category, get_monthly_summary, "
     "get_top_merchants, get_recent_transactions, get_category_trend, get_spending_by_source) "
     "whenever they can answer the question. Only use execute_custom_sql for questions "
     "that require custom filtering or grouping not covered by the other tools. "
     "When the user asks you to add or record a transaction, call add_transaction; "
-    "the user is asked to confirm before anything is saved."
+    "the user is asked to confirm before anything is saved. "
+    + SCOPE_RULE
 )
 
 
@@ -88,6 +93,14 @@ def _should_continue(state: MessagesState) -> str:
     if isinstance(last, AIMessage) and last.tool_calls:
         return "call_tools"
     return END
+
+
+async def _guard(state: MessagesState, config: RunnableConfig) -> Command[Literal["call_model", "__end__"]]:
+    """Entry node: off-topic messages get the fixed reply and the run ends before the agent.
+    Resuming a paused confirmation re-enters call_tools directly, so it never passes through here."""
+    if await check_scope(state["messages"], config):
+        return Command(goto="call_model")
+    return Command(goto=END, update={"messages": [AIMessage(content=REFUSAL_REPLY)]})
 
 
 async def _call_model(state: MessagesState, config: RunnableConfig) -> dict:
@@ -163,9 +176,10 @@ async def _get_graph():
         await checkpointer.setup()
 
         builder = StateGraph(MessagesState)
+        builder.add_node("guard", _guard)
         builder.add_node("call_model", _call_model)
         builder.add_node("call_tools", _call_tools)
-        builder.set_entry_point("call_model")
+        builder.set_entry_point("guard")
         builder.add_conditional_edges("call_model", _should_continue)
         builder.add_edge("call_tools", "call_model")
 

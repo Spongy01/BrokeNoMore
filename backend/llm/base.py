@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -23,6 +24,7 @@ class BaseLLMProvider:
         tools: list[dict],
         system_prompt: str,
         allow_tool_calls: bool = True,
+        response_schema: Any = None,
     ) -> LLMResponse:
         raise NotImplementedError
 
