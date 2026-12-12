@@ -22,6 +22,7 @@ class BaseLLMProvider:
         history: list[dict],
         tools: list[dict],
         system_prompt: str,
+        allow_tool_calls: bool = True,
     ) -> LLMResponse:
         raise NotImplementedError
 

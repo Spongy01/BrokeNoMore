@@ -1,7 +1,10 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+
+from categories import CATEGORIES
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +63,20 @@ class TransactionInput(BaseModel):
             raise ValueError("transaction_type must be 'credit' or 'debit'")
         return v
 
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str) -> str:
+        if v not in CATEGORIES:
+            raise ValueError(f"category must be one of: {', '.join(CATEGORIES)}")
+        return v
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, v: Decimal) -> Decimal:
+        if v <= 0:
+            raise ValueError("amount must be greater than 0")
+        return v
+
 
 class TransactionCreate(BaseModel):
     """Internal schema used by service → repo layers (includes user_id)."""
@@ -101,6 +118,31 @@ class QueryRequest(BaseModel):
     thread_id: str | None = None  # None starts a new conversation
 
 
+class PendingTransaction(BaseModel):
+    """A transaction the agent proposed and is waiting for the user to confirm."""
+    amount: Decimal
+    transaction_type: str
+    category: str
+    description: str
+    date: date
+    source: str | None = None
+
+
 class QueryResponse(BaseModel):
     response: str
     thread_id: str
+    pending_transactions: list[PendingTransaction] | None = None
+
+
+class ResumeRequest(BaseModel):
+    approved: bool
+
+
+class ThreadMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ThreadHistoryResponse(BaseModel):
+    messages: list[ThreadMessage]
+    pending_transactions: list[PendingTransaction] | None = None

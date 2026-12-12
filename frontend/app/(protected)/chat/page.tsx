@@ -1,12 +1,16 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { apiPost } from '@/lib/api'
-import type { QueryResponse } from '@/lib/types'
+import { useQueryClient } from '@tanstack/react-query'
+import { ApiError, apiGet, apiPost } from '@/lib/api'
+import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import type { PendingTransaction, QueryResponse, ThreadHistory } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { SendHorizontal } from 'lucide-react'
+import { SendHorizontal, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { MarkdownMessage } from '@/components/chat/MarkdownMessage'
+import { PendingTransactionCard } from '@/components/chat/PendingTransactionCard'
 
 interface Message {
   role: 'user' | 'assistant' | 'error'
@@ -23,15 +27,58 @@ export default function ChatPage() {
   const [threadId, setThreadId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [pending, setPending] = useState<PendingTransaction[] | null>(null)
+  const [resolving, setResolving] = useState(false)
+  const queryClient = useQueryClient()
   const bottomRef = useRef<HTMLDivElement>(null)
+
+  // Restore the saved conversation on mount
+  useEffect(() => {
+    const saved = localStorage.getItem(THREAD_ID_KEY)
+    if (!saved) return
+    let cancelled = false
+    setHistoryLoading(true)
+    apiGet<ThreadHistory>(`/query/${encodeURIComponent(saved)}/messages`)
+      .then(history => {
+        if (cancelled) return
+        setThreadId(saved)
+        setMessages([WELCOME, ...history.messages])
+        setPending(history.pending_transactions)
+      })
+      .catch(err => {
+        if (cancelled) return
+        // Unknown or foreign thread: forget it and start fresh, silently
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          localStorage.removeItem(THREAD_ID_KEY)
+        } else {
+          // Transient failure: keep the thread so the next message still continues it
+          setThreadId(saved)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function startNewChat() {
+    localStorage.removeItem(THREAD_ID_KEY)
+    setThreadId(null)
+    setMessages([WELCOME])
+    setPending(null)
+    setInput('')
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, pending])
 
   async function sendMessage() {
     const text = input.trim()
-    if (!text || loading) return
+    if (!text || loading || historyLoading || pending || resolving) return
 
     setInput('')
     setMessages(prev => [...prev, { role: 'user', content: text }])
@@ -43,7 +90,12 @@ export default function ChatPage() {
         : { message: text }
       const data = await apiPost<QueryResponse>('/query', body)
       setThreadId(data.thread_id)
-      setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      localStorage.setItem(THREAD_ID_KEY, data.thread_id)
+      if (data.pending_transactions?.length) {
+        setPending(data.pending_transactions)
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      }
     } catch (err) {
       setMessages(prev => [
         ...prev,
@@ -57,6 +109,34 @@ export default function ChatPage() {
     }
   }
 
+  async function resolvePending(approved: boolean) {
+    if (!threadId || resolving) return
+    setResolving(true)
+    try {
+      const data = await apiPost<QueryResponse>(
+        `/query/${encodeURIComponent(threadId)}/resume`,
+        { approved }
+      )
+      setPending(data.pending_transactions?.length ? data.pending_transactions : null)
+      if (!data.pending_transactions?.length) {
+        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      }
+      if (approved) queryClient.invalidateQueries({ queryKey: ['transactions'] })
+    } catch (err) {
+      // 409: nothing is waiting any more (e.g. resolved in another tab), so drop the card
+      if (err instanceof ApiError && err.status === 409) setPending(null)
+      setMessages(prev => [
+        ...prev,
+        {
+          role: 'error',
+          content: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        },
+      ])
+    } finally {
+      setResolving(false)
+    }
+  }
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
@@ -66,6 +146,19 @@ export default function ChatPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-7rem)]">
+      <div className="flex justify-end pb-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={startNewChat}
+          disabled={loading || historyLoading || resolving}
+          className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
+        >
+          <SquarePen className="w-4 h-4 mr-1.5" />
+          New chat
+        </Button>
+      </div>
+
       <div className="flex-1 overflow-y-auto space-y-4 pb-4">
         {messages.map((msg, i) => (
           <div
@@ -87,10 +180,28 @@ export default function ChatPage() {
                   : 'bg-white border border-indigo-200 text-gray-800 rounded-tl-sm'
               )}
             >
-              {msg.content}
+              {msg.role === 'assistant' ? <MarkdownMessage content={msg.content} /> : msg.content}
             </div>
           </div>
         ))}
+
+        {pending && (
+          <div className="flex gap-3 justify-start">
+            <div className="w-8 h-8 rounded-full bg-indigo-500 flex items-center justify-center text-sm flex-shrink-0 mt-0.5">
+              🤖
+            </div>
+            <PendingTransactionCard
+              transactions={pending}
+              busy={resolving}
+              onConfirm={() => resolvePending(true)}
+              onCancel={() => resolvePending(false)}
+            />
+          </div>
+        )}
+
+        {historyLoading && (
+          <p className="text-center text-xs text-gray-400">Loading conversation…</p>
+        )}
 
         {loading && (
           <div className="flex gap-3 justify-start">
@@ -115,13 +226,13 @@ export default function ChatPage() {
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about your finances…"
-          disabled={loading}
+          placeholder={pending ? 'Confirm or cancel the transaction above…' : 'Ask about your finances…'}
+          disabled={loading || historyLoading || !!pending || resolving}
           className="flex-1 rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
         />
         <Button
           onClick={sendMessage}
-          disabled={loading || !input.trim()}
+          disabled={loading || historyLoading || !!pending || resolving || !input.trim()}
           size="icon"
           className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-10 h-10 flex-shrink-0"
         >

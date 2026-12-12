@@ -78,6 +78,7 @@ class GeminiProvider(BaseLLMProvider):
         history: list[dict],
         tools: list[dict],
         system_prompt: str,
+        allow_tool_calls: bool = True,
     ) -> LLMResponse:
         normalized_history = self.normalize_history(history)
         normalized_tools = self.normalize_tools(tools)
@@ -85,6 +86,13 @@ class GeminiProvider(BaseLLMProvider):
         config = t.GenerateContentConfig(
             system_instruction=system_prompt,
             tools=normalized_tools,
+            # mode NONE keeps the tool declarations (history still contains function calls)
+            # but the model may only answer in text
+            tool_config=None if allow_tool_calls else t.ToolConfig(
+                function_calling_config=t.FunctionCallingConfig(
+                    mode=t.FunctionCallingConfigMode.NONE
+                )
+            ),
         )
 
         response = await self._client.aio.models.generate_content(

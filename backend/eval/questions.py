@@ -96,7 +96,7 @@ QUESTIONS = [
     {
         "id": 14,
         "question": "How much have I spent at Amazon?",
-        "expected_tool": "get_top_merchants",
+        "expected_tool": "execute_custom_sql",
         "expected_contains": ["Amazon", "300"],
         "category": "top_merchants",
     },
@@ -214,5 +214,27 @@ QUESTIONS = [
         "expected_tool": "get_spending_by_source",
         "expected_contains": ["Chase", "Discover"],
         "category": "spending_by_source",
+    },
+    # add_transaction (routing only: the graph pauses at the confirm step, nothing is written)
+    {
+        "id": 31,
+        "question": "I spent $15 on lunch today, add it",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
+    },
+    {
+        "id": 32,
+        "question": "Record that I paid $42.50 for an Uber yesterday",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
+    },
+    {
+        "id": 33,
+        "question": "Add a $200 credit from my friend paying me back, dated today",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
     },
 ]

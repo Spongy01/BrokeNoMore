@@ -1,4 +1,14 @@
+import { THREAD_ID_KEY } from '@/lib/chat-storage'
+
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 function getToken(): string | null {
   if (typeof window === 'undefined') return null
@@ -8,6 +18,7 @@ function getToken(): string | null {
 function clearAuthAndRedirect(): never {
   localStorage.removeItem('brokenomore_token')
   localStorage.removeItem('brokenomore_email')
+  localStorage.removeItem(THREAD_ID_KEY)
   document.cookie = 'brokenomore_token=; path=/; max-age=0'
   window.location.href = '/login'
   throw new Error('Unauthorized')
@@ -36,7 +47,7 @@ async function request(path: string, options: RequestInit): Promise<Response> {
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await request(path, {})
-  if (!res.ok) throw new Error(await parseError(res))
+  if (!res.ok) throw new ApiError(await parseError(res), res.status)
   return res.json()
 }
 
@@ -47,7 +58,7 @@ export async function apiPost<T>(path: string, body: object): Promise<T> {
     body: JSON.stringify(body),
   })
   if (res.status === 204) return undefined as T
-  if (!res.ok) throw new Error(await parseError(res))
+  if (!res.ok) throw new ApiError(await parseError(res), res.status)
   return res.json()
 }
 

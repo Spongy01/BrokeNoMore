@@ -21,6 +21,7 @@ class GeminiChatModel(BaseChatModel):
 
     system_prompt: str = ""
     tool_definitions: List[dict] = Field(default_factory=list)
+    allow_tool_calls: bool = True
 
     _provider: Any = PrivateAttr(default=None)
 
@@ -107,7 +108,7 @@ class GeminiChatModel(BaseChatModel):
     ) -> ChatResult:
         history = self._to_history(messages)
         response = await self._provider.chat(
-            history, self.tool_definitions, self.system_prompt
+            history, self.tool_definitions, self.system_prompt, self.allow_tool_calls
         )
         ai_message = self._to_ai_message(response)
         llm_output = {"token_usage": response.usage, "model_name": self._provider._model}
