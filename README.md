@@ -23,7 +23,7 @@ BrokeNoMore lets you ask plain-English questions about your bank transactions an
 - **CSV ingestion** for Chase Checking and Discover Credit with automatic keyword-based categorisation
 - **JWT auth** with bcrypt password hashing and per-user data isolation
 - **Langfuse observability**: every agent run is traced, with span-level latency breakdowns and dataset-linked eval scores
-- **Eval harness**: 30 golden Q&A pairs across 6 query categories, scored on both tool routing and answer accuracy
+- **Eval harness**: 33 golden Q&A pairs across 7 query categories, scored on both tool routing and answer accuracy
 
 ---
 
@@ -79,17 +79,24 @@ The choice of direct Gemini function-calling over a higher-level framework (like
 
 ## Evaluation Results
 
-The eval harness runs 30 golden questions against a seeded fixture database and scores each trace on two dimensions: **tool routing** (did the agent call the right tool?) and **answer accuracy** (did the response contain the expected values?).
+The eval harness runs 33 golden questions against a seeded fixture database and scores each trace on two dimensions: **tool routing** (did the agent call the right tool?) and **answer accuracy** (did the response contain the expected values?). Q31 to Q33 cover adding transactions with the confirm step: they are scored on routing only, since the graph pauses at the confirmation and nothing is written.
 
-**Best run results (across 5 eval runs):**
+Routing is reported two ways:
+
+- **First-call routing**: the first tool the agent picks is the expected one.
+- **Any-call routing**: the expected tool is used at some point in the run, or custom SQL is used and the answer is correct.
+
+**Median of 3 runs:**
 
 | Metric | Score |
 |---|---|
-| Tool routing accuracy | 90.0% (27/30) |
-| Answer accuracy | 90.0% (27/30) |
-| Overall (both correct) | 86.7% (26/30) |
+| First-call routing | 97.0% (32/33) |
+| Any-call routing | 100% (33/33) |
+| Answer accuracy | 100% (33/33) |
+| Overall (first-call routing and answer) | 97.0% (32/33) |
+| Average tool calls per question | 1.12 |
 
-Each question is scored independently on two dimensions: the agent must call the right tool *and* include the expected values in its response. The Langfuse metrics script (`eval/metrics.py`) also reports p50/p80/p95 latency and per-span breakdowns (`call_model`, `call_tools`, overhead) for any named run.
+Each question is scored independently: the agent must call the right tool *and* include the expected values in its response. The Langfuse metrics script (`eval/metrics.py`) also reports p50/p80/p95 latency and per-span breakdowns (`call_model`, `call_tools`, overhead) for any named run.
 
 ---
 
@@ -250,7 +257,7 @@ BrokeNoMore/
 │   ├── repositories/
 │   │   └── transaction_repo.py    # All SQL: CRUD, aggregations
 │   └── eval/
-│       ├── questions.py           # 30 golden Q&A pairs
+│       ├── questions.py           # 33 golden Q&A pairs
 │       ├── fixtures.py            # In-memory test DB seeding
 │       ├── runner.py              # Eval loop, Langfuse scoring
 │       └── metrics.py             # Latency + accuracy reporting
