@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from database import get_db
+from demo.guards import CSV_UPLOAD_BLOCKED, block_in_demo
 from models import User
 from schemas import CsvUploadResponse, TransactionCreate, TransactionInput, TransactionResponse
 from services.transaction_service import TransactionService
@@ -35,7 +36,12 @@ async def list_transactions(
     return await _service.get_transactions(session, current_user.id)
 
 
-@router.post("/upload-csv", response_model=CsvUploadResponse, status_code=200)
+@router.post(
+    "/upload-csv",
+    response_model=CsvUploadResponse,
+    status_code=200,
+    dependencies=[Depends(block_in_demo(CSV_UPLOAD_BLOCKED))],
+)
 async def upload_csv(
     file: UploadFile,
     source: str = Form(...),

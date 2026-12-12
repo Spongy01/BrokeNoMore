@@ -1,13 +1,13 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
+from demo.guards import check_jwt_secret, demo_mode_enabled
 from models import DemoSession, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
 from routers import transactions, query
 from routers.auth import router as auth_router
@@ -16,6 +16,7 @@ from services.agent_service import close_graph
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_jwt_secret()
     await init_db()
     yield
     await close_graph()  # close the checkpointer connection so the process can exit
@@ -35,8 +36,7 @@ app.include_router(transactions.router)
 app.include_router(query.router)
 
 # DEMO_MODE is for the hosted demo only; with it off, /demo/start does not exist
-DEMO_MODE = os.getenv("DEMO_MODE", "false").strip().lower() in ("true", "1")
-if DEMO_MODE:
+if demo_mode_enabled():
     from demo.router import router as demo_router
 
     app.include_router(demo_router)
