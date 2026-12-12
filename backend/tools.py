@@ -3,9 +3,12 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import text
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
+from categories import CATEGORIES
 from database import async_session_maker
+from schemas import TransactionCreate, TransactionInput
 from services.transaction_service import TransactionService
 
 _service = TransactionService()
@@ -129,6 +132,29 @@ async def get_category_trend(user_id: str, category: str) -> dict:
     }
 
 
+def validate_new_transaction(args: dict) -> TransactionInput:
+    """Same validation as POST /transactions. Raises pydantic.ValidationError."""
+    return TransactionInput(**args)
+
+
+def validation_error_message(exc: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in exc.errors()
+    )
+
+
+async def add_transaction(user_id: str, **args) -> dict:
+    """Write path shared with POST /transactions: TransactionInput -> TransactionService."""
+    try:
+        data = validate_new_transaction(args)
+    except ValidationError as exc:
+        return {"error": validation_error_message(exc)}
+    full = TransactionCreate(**data.model_dump(), user_id=user_id)
+    async with async_session_maker() as session:
+        saved = await _service.add_transaction(session, full)
+    return {"saved": saved.model_dump(mode="json", exclude={"user_id"})}
+
+
 async def execute_custom_sql(user_id: str, sql_query: str) -> dict:
     try:
         cleaned_sql = _validate_sql_guard(sql_query)
@@ -239,6 +265,47 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["category"],
+        },
+    },
+    {
+        "name": "add_transaction",
+        "description": (
+            "Records a new transaction for the user, e.g. 'I spent $15 on lunch today, add it'. "
+            "The user is asked to confirm before it is saved. Resolve relative dates such as "
+            "'today' or 'yesterday' to YYYY-MM-DD using today's date. Pick the closest category."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "description": "Positive amount in dollars, e.g. 15.50.",
+                },
+                "transaction_type": {
+                    "type": "string",
+                    "enum": ["debit", "credit"],
+                    "description": "'debit' for money spent, 'credit' for money received.",
+                },
+                "category": {
+                    "type": "string",
+                    "enum": list(CATEGORIES),
+                    "description": "The transaction category.",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Short description, e.g. 'Lunch'.",
+                },
+                "date": {
+                    "type": "string",
+                    "description": "Transaction date as YYYY-MM-DD.",
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["Chase Checking", "Discover Credit", "Cash"],
+                    "description": "Optional account the money moved through.",
+                },
+            },
+            "required": ["amount", "transaction_type", "category", "description", "date"],
         },
     },
     {

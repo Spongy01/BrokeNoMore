@@ -23,27 +23,30 @@ import tools
 tools.async_session_maker = test_session_maker
 
 from langchain_core.messages import AIMessage
-from services.agent_service import run_agent, _get_graph  # noqa: E402
+from services.agent_service import close_graph, run_agent, _get_graph  # noqa: E402
 
 DATASET_NAME = "finance_agent_eval_v1"
 
 
 def _ensure_dataset(lf: Langfuse):
-    """Create and seed the dataset if it doesn't already have all 30 items."""
+    """Create the dataset if needed and add any questions it doesn't have yet (matched by id)."""
     try:
         dataset = lf.get_dataset(DATASET_NAME)
-        if len(dataset.items) == len(QUESTIONS):
+        existing_ids = {(item.metadata or {}).get("id") for item in dataset.items}
+        if all(q["id"] in existing_ids for q in QUESTIONS):
             print(f"Dataset '{DATASET_NAME}' already seeded ({len(dataset.items)} items), skipping.")
             return dataset
-        print(f"Dataset '{DATASET_NAME}' exists but has {len(dataset.items)} items (expected {len(QUESTIONS)}), re-seeding...")
     except Exception:
         print(f"Dataset '{DATASET_NAME}' not found, creating...")
         lf.create_dataset(
             name=DATASET_NAME,
             description="Golden Q&A pairs for the BrokeNoMore finance agent eval.",
         )
+        existing_ids = set()
 
     for q in QUESTIONS:
+        if q["id"] in existing_ids:
+            continue
         lf.create_dataset_item(
             dataset_name=DATASET_NAME,
             input={"question": q["question"]},
@@ -55,11 +58,14 @@ def _ensure_dataset(lf: Langfuse):
         )
 
     dataset = lf.get_dataset(DATASET_NAME)
-    print(f"Seeded {len(dataset.items)} items into '{DATASET_NAME}'.")
+    print(f"Dataset '{DATASET_NAME}' now has {len(dataset.items)} items.")
     return dataset
 
 
-async def run_eval(run_name: str) -> dict:
+QUESTION_TIMEOUT_S = 60
+
+
+async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S) -> dict:
     lf = Langfuse()
     dataset = _ensure_dataset(lf)
 
@@ -80,56 +86,64 @@ async def run_eval(run_name: str) -> dict:
         category = meta.get("category", "unknown")
 
         try:
-            thread_id = str(uuid4())
-            response, _, trace_id = await run_agent(
-                user_id="eval_user",
-                message=question_text,
-                thread_id=thread_id,
-            )
+            async with asyncio.timeout(timeout):
+                thread_id = str(uuid4())
+                response, _, trace_id, _pending = await run_agent(
+                    user_id="eval_user",
+                    message=question_text,
+                    thread_id=thread_id,
+                )
 
-            # Link this trace to the dataset item under the named run.
-            # Must run in a thread — the sync Fern HTTP client conflicts with
-            # the running event loop if called directly from async code.
-            await asyncio.to_thread(
-                lf.api.dataset_run_items.create,
-                run_name=run_name,
-                dataset_item_id=item.id,
-                trace_id=trace_id,
-            )
+                # Link this trace to the dataset item under the named run.
+                # Must run in a thread — the sync Fern HTTP client conflicts with
+                # the running event loop if called directly from async code.
+                await asyncio.to_thread(
+                    lf.api.dataset_run_items.create,
+                    run_name=run_name,
+                    dataset_item_id=item.id,
+                    trace_id=trace_id,
+                )
 
-            # Retrieve full message history from checkpointer to find tool calls
-            graph = await _get_graph()
-            state = await graph.aget_state(
-                config={"configurable": {"thread_id": thread_id}}
-            )
-            messages = state.values.get("messages", [])
+                # Retrieve full message history from checkpointer to find tool calls
+                graph = await _get_graph()
+                state = await graph.aget_state(
+                    config={"configurable": {"thread_id": thread_id}}
+                )
+                messages = state.values.get("messages", [])
 
+                tool_used = None
+                for msg in messages:
+                    if isinstance(msg, AIMessage) and msg.tool_calls:
+                        tool_used = msg.tool_calls[0]["name"]
+                        break
+
+                tool_correct = tool_used == expected_tool
+                answer_correct = all(
+                    s.lower() in response.lower()
+                    for s in expected_contains
+                )
+                passed = tool_correct and answer_correct
+
+                lf.create_score(
+                    trace_id=trace_id,
+                    name="tool_routing",
+                    value=1.0 if tool_correct else 0.0,
+                    comment=f"called={tool_used or 'none'}, expected={expected_tool}",
+                    metadata={"category": category},
+                )
+                lf.create_score(
+                    trace_id=trace_id,
+                    name="answer_accuracy",
+                    value=1.0 if answer_correct else 0.0,
+                    metadata={"category": category},
+                )
+
+        except TimeoutError:
+            response = f"ERROR: timed out after {timeout}s"
             tool_used = None
-            for msg in messages:
-                if isinstance(msg, AIMessage) and msg.tool_calls:
-                    tool_used = msg.tool_calls[0]["name"]
-                    break
-
-            tool_correct = tool_used == expected_tool
-            answer_correct = all(
-                s.lower() in response.lower()
-                for s in expected_contains
-            )
-            passed = tool_correct and answer_correct
-
-            lf.create_score(
-                trace_id=trace_id,
-                name="tool_routing",
-                value=1.0 if tool_correct else 0.0,
-                comment=f"called={tool_used or 'none'}, expected={expected_tool}",
-                metadata={"category": category},
-            )
-            lf.create_score(
-                trace_id=trace_id,
-                name="answer_accuracy",
-                value=1.0 if answer_correct else 0.0,
-                metadata={"category": category},
-            )
+            tool_correct = False
+            answer_correct = False
+            passed = False
 
         except Exception as exc:
             response = f"ERROR: {exc}"
@@ -154,7 +168,11 @@ async def run_eval(run_name: str) -> dict:
         print(f"Q{qid:02d} {status} | tool={tool_used or 'none'} | {question_text[:60]}")
 
     # Flush the eval client once after all runs are complete
-    lf.flush()
+    # Bounded: a stalled Langfuse call must not hang the end of the run
+    try:
+        await asyncio.wait_for(asyncio.to_thread(lf.flush), timeout=30)
+    except TimeoutError:
+        print("WARNING: Langfuse flush timed out after 30s; some scores may be missing.")
 
     total = len(results)
     passed_count = sum(1 for r in results if r["passed"])
@@ -210,7 +228,20 @@ if __name__ == "__main__":
         default=None,
         help="Name for this eval run in Langfuse (default: eval_run_<timestamp>)",
     )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=QUESTION_TIMEOUT_S,
+        help="Seconds allowed per question before it is marked failed (default: 60)",
+    )
     args = parser.parse_args()
 
     _run_name = args.run_name or f"eval_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    asyncio.run(run_eval(_run_name))
+
+    async def _main() -> None:
+        try:
+            await run_eval(_run_name, args.timeout)
+        finally:
+            await close_graph()  # otherwise the aiosqlite thread keeps the process alive
+
+    asyncio.run(_main())

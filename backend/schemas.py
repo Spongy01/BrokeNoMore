@@ -118,11 +118,31 @@ class QueryRequest(BaseModel):
     thread_id: str | None = None  # None starts a new conversation
 
 
+class PendingTransaction(BaseModel):
+    """A transaction the agent proposed and is waiting for the user to confirm."""
+    amount: Decimal
+    transaction_type: str
+    category: str
+    description: str
+    date: date
+    source: str | None = None
+
+
 class QueryResponse(BaseModel):
     response: str
     thread_id: str
+    pending_transactions: list[PendingTransaction] | None = None
+
+
+class ResumeRequest(BaseModel):
+    approved: bool
 
 
 class ThreadMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
+
+
+class ThreadHistoryResponse(BaseModel):
+    messages: list[ThreadMessage]
+    pending_transactions: list[PendingTransaction] | None = None

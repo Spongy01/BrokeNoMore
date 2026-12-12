@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth import get_current_user
 from database import get_db
 from models import User
-from schemas import QueryRequest, QueryResponse, ThreadMessage
-from services.agent_service import get_thread_history, run_agent
+from schemas import QueryRequest, QueryResponse, ResumeRequest, ThreadHistoryResponse
+from services.agent_service import get_thread_history, resume_agent, run_agent
 from services.thread_service import ThreadService
 
 router = APIRouter(prefix="/query", tags=["query"])
@@ -29,7 +29,7 @@ async def query(
     else:
         thread_id = str(uuid4())
 
-    text, thread_id, _ = await run_agent(
+    text, thread_id, _, pending = await run_agent(
         user_id=user_id,
         message=data.message,
         thread_id=thread_id,
@@ -38,14 +38,30 @@ async def query(
     # Persist new thread → owner mapping (no-op if already registered)
     await _thread_service.register(session, thread_id, user_id)
 
-    return QueryResponse(response=text, thread_id=thread_id)
+    return QueryResponse(response=text, thread_id=thread_id, pending_transactions=pending)
 
 
-@router.get("/{thread_id}/messages", response_model=list[ThreadMessage])
+@router.get("/{thread_id}/messages", response_model=ThreadHistoryResponse)
 async def thread_messages(
     thread_id: str,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
-) -> list[ThreadMessage]:
+) -> ThreadHistoryResponse:
     await _thread_service.validate_access(session, thread_id, current_user.id)
     return await get_thread_history(thread_id)
+
+
+@router.post("/{thread_id}/resume", response_model=QueryResponse)
+async def resume(
+    thread_id: str,
+    data: ResumeRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> QueryResponse:
+    await _thread_service.validate_access(session, thread_id, current_user.id)
+    text, thread_id, _, pending = await resume_agent(
+        user_id=current_user.id,
+        thread_id=thread_id,
+        approved=data.approved,
+    )
+    return QueryResponse(response=text, thread_id=thread_id, pending_transactions=pending)

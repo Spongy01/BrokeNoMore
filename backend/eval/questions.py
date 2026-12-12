@@ -215,4 +215,26 @@ QUESTIONS = [
         "expected_contains": ["Chase", "Discover"],
         "category": "spending_by_source",
     },
+    # add_transaction (routing only: the graph pauses at the confirm step, nothing is written)
+    {
+        "id": 31,
+        "question": "I spent $15 on lunch today, add it",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
+    },
+    {
+        "id": 32,
+        "question": "Record that I paid $42.50 for an Uber yesterday",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
+    },
+    {
+        "id": 33,
+        "question": "Add a $200 credit from my friend paying me back, dated today",
+        "expected_tool": "add_transaction",
+        "expected_contains": [],
+        "category": "add_transaction",
+    },
 ]

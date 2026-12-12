@@ -27,14 +27,29 @@ export interface UploadResponse {
   skipped_transactions: string[]
 }
 
+export interface PendingTransaction {
+  amount: string
+  transaction_type: 'credit' | 'debit'
+  category: string
+  description: string
+  date: string
+  source: string | null
+}
+
 export interface QueryResponse {
   response: string
   thread_id: string
+  pending_transactions: PendingTransaction[] | null
 }
 
 export interface ThreadMessage {
   role: 'user' | 'assistant'
   content: string
+}
+
+export interface ThreadHistory {
+  messages: ThreadMessage[]
+  pending_transactions: PendingTransaction[] | null
 }
 
 export interface NewTransaction {

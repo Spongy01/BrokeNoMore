@@ -1,14 +1,16 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiGet, apiPost } from '@/lib/api'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
-import type { QueryResponse, ThreadMessage } from '@/lib/types'
+import type { PendingTransaction, QueryResponse, ThreadHistory } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SendHorizontal, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage'
+import { PendingTransactionCard } from '@/components/chat/PendingTransactionCard'
 
 interface Message {
   role: 'user' | 'assistant' | 'error'
@@ -26,6 +28,9 @@ export default function ChatPage() {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [pending, setPending] = useState<PendingTransaction[] | null>(null)
+  const [resolving, setResolving] = useState(false)
+  const queryClient = useQueryClient()
   const bottomRef = useRef<HTMLDivElement>(null)
 
   // Restore the saved conversation on mount
@@ -34,11 +39,12 @@ export default function ChatPage() {
     if (!saved) return
     let cancelled = false
     setHistoryLoading(true)
-    apiGet<ThreadMessage[]>(`/query/${encodeURIComponent(saved)}/messages`)
+    apiGet<ThreadHistory>(`/query/${encodeURIComponent(saved)}/messages`)
       .then(history => {
         if (cancelled) return
         setThreadId(saved)
-        setMessages([WELCOME, ...history])
+        setMessages([WELCOME, ...history.messages])
+        setPending(history.pending_transactions)
       })
       .catch(err => {
         if (cancelled) return
@@ -62,16 +68,17 @@ export default function ChatPage() {
     localStorage.removeItem(THREAD_ID_KEY)
     setThreadId(null)
     setMessages([WELCOME])
+    setPending(null)
     setInput('')
   }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, pending])
 
   async function sendMessage() {
     const text = input.trim()
-    if (!text || loading || historyLoading) return
+    if (!text || loading || historyLoading || pending || resolving) return
 
     setInput('')
     setMessages(prev => [...prev, { role: 'user', content: text }])
@@ -84,7 +91,11 @@ export default function ChatPage() {
       const data = await apiPost<QueryResponse>('/query', body)
       setThreadId(data.thread_id)
       localStorage.setItem(THREAD_ID_KEY, data.thread_id)
-      setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      if (data.pending_transactions?.length) {
+        setPending(data.pending_transactions)
+      } else {
+        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      }
     } catch (err) {
       setMessages(prev => [
         ...prev,
@@ -95,6 +106,34 @@ export default function ChatPage() {
       ])
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function resolvePending(approved: boolean) {
+    if (!threadId || resolving) return
+    setResolving(true)
+    try {
+      const data = await apiPost<QueryResponse>(
+        `/query/${encodeURIComponent(threadId)}/resume`,
+        { approved }
+      )
+      setPending(data.pending_transactions?.length ? data.pending_transactions : null)
+      if (!data.pending_transactions?.length) {
+        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+      }
+      if (approved) queryClient.invalidateQueries({ queryKey: ['transactions'] })
+    } catch (err) {
+      // 409: nothing is waiting any more (e.g. resolved in another tab), so drop the card
+      if (err instanceof ApiError && err.status === 409) setPending(null)
+      setMessages(prev => [
+        ...prev,
+        {
+          role: 'error',
+          content: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+        },
+      ])
+    } finally {
+      setResolving(false)
     }
   }
 
@@ -112,7 +151,7 @@ export default function ChatPage() {
           variant="ghost"
           size="sm"
           onClick={startNewChat}
-          disabled={loading || historyLoading}
+          disabled={loading || historyLoading || resolving}
           className="text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
         >
           <SquarePen className="w-4 h-4 mr-1.5" />
@@ -146,6 +185,20 @@ export default function ChatPage() {
           </div>
         ))}
 
+        {pending && (
+          <div className="flex gap-3 justify-start">
+            <div className="w-8 h-8 rounded-full bg-indigo-500 flex items-center justify-center text-sm flex-shrink-0 mt-0.5">
+              🤖
+            </div>
+            <PendingTransactionCard
+              transactions={pending}
+              busy={resolving}
+              onConfirm={() => resolvePending(true)}
+              onCancel={() => resolvePending(false)}
+            />
+          </div>
+        )}
+
         {historyLoading && (
           <p className="text-center text-xs text-gray-400">Loading conversation…</p>
         )}
@@ -173,13 +226,13 @@ export default function ChatPage() {
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about your finances…"
-          disabled={loading || historyLoading}
+          placeholder={pending ? 'Confirm or cancel the transaction above…' : 'Ask about your finances…'}
+          disabled={loading || historyLoading || !!pending || resolving}
           className="flex-1 rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
         />
         <Button
           onClick={sendMessage}
-          disabled={loading || historyLoading || !input.trim()}
+          disabled={loading || historyLoading || !!pending || resolving || !input.trim()}
           size="icon"
           className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-10 h-10 flex-shrink-0"
         >
