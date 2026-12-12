@@ -1,13 +1,14 @@
 from dotenv import load_dotenv
 load_dotenv()
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
-from models import PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
+from models import DemoSession, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
 from routers import transactions, query
 from routers.auth import router as auth_router
 from services.agent_service import close_graph
@@ -32,6 +33,13 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(transactions.router)
 app.include_router(query.router)
+
+# DEMO_MODE is for the hosted demo only; with it off, /demo/start does not exist
+DEMO_MODE = os.getenv("DEMO_MODE", "false").strip().lower() in ("true", "1")
+if DEMO_MODE:
+    from demo.router import router as demo_router
+
+    app.include_router(demo_router)
 
 
 @app.get("/")

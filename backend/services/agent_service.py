@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date
 
 import aiosqlite
@@ -78,6 +79,7 @@ _model = GeminiChatModel(system_prompt=SYSTEM_PROMPT).bind_tools(TOOL_DEFINITION
 _graph = None
 _db_conn = None
 _langfuse = Langfuse()
+_CHECKPOINTS_DB = os.getenv("CHECKPOINTS_DB_PATH", "checkpoints.db")
 
 
 def _should_continue(state: MessagesState) -> str:
@@ -155,7 +157,7 @@ async def _call_tools(state: MessagesState, config: RunnableConfig) -> dict:
 async def _get_graph():
     global _graph, _db_conn
     if _graph is None:
-        _db_conn = await aiosqlite.connect("checkpoints.db")
+        _db_conn = await aiosqlite.connect(_CHECKPOINTS_DB)
         checkpointer = AsyncSqliteSaver(_db_conn)
         await checkpointer.setup()
 

@@ -138,6 +138,8 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 Langfuse keys and SMTP settings are optional; see the comments in `backend/.env.example`. Without SMTP, password-reset links are printed to the backend log.
 
+`DEMO_MODE` is for the hosted demo (it enables `POST /demo/start`) and should stay `false` for normal use.
+
 ### Run the backend
 
 ```bash

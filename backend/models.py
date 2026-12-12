@@ -1,6 +1,6 @@
 import uuid as uuid_lib
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Index, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.sql import func
 
 from database import Base
@@ -29,6 +29,13 @@ class UserThread(Base):
 
     thread_id = Column(String(64), primary_key=True)
     user_id = Column(String(36), nullable=False, index=True)
+
+
+class DemoSession(Base):
+    __tablename__ = "demo_sessions"
+
+    user_id = Column(String(36), ForeignKey("users.id"), primary_key=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 
 class Transaction(Base):

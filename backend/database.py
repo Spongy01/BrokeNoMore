@@ -1,7 +1,9 @@
+import os
+
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
-DATABASE_URL = "sqlite+aiosqlite:///./brokenomore.db"
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./brokenomore.db")
 
 engine = create_async_engine(DATABASE_URL, echo=False)
 

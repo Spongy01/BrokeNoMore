@@ -24,8 +24,10 @@ def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode(), hashed.encode())
 
 
-def create_access_token(user_id: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRE_SECONDS)
+def create_access_token(user_id: str, expires_in: int | None = None) -> str:
+    """expires_in (seconds) overrides JWT_LIFETIME_SECONDS, e.g. for demo tokens."""
+    lifetime = ACCESS_TOKEN_EXPIRE_SECONDS if expires_in is None else expires_in
+    expire = datetime.now(timezone.utc) + timedelta(seconds=lifetime)
     return jwt.encode({"sub": user_id, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
 
 
