@@ -1,4 +1,5 @@
 import re
+from contextlib import suppress
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -181,6 +182,11 @@ async def execute_custom_sql(user_id: str, sql_query: str) -> dict:
             orig = e.orig
             safe_msg = str(orig) if orig else type(e).__name__
             return {"error": f"Query execution failed: {safe_msg}"}
+        finally:
+            # query_only belongs to the connection, and the connection goes back to the pool.
+            # Left on, the next write that gets it fails with "attempt to write a readonly database".
+            with suppress(Exception):
+                await session.execute(text("PRAGMA query_only = OFF"))
 
 
 # --- Gemini function-calling definitions ---
