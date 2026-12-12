@@ -1,9 +1,12 @@
 import secrets
 
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import create_access_token
+from demo.limits import get_limits
 from demo.seed import seed_demo_data
+from schemas import DemoUsageResponse
 from repositories.demo_repo import DemoRepository
 from services.user_service import UserService
 
@@ -23,3 +26,15 @@ class DemoService:
         await _repo.record(session, user.id)
         await seed_demo_data(session, user.id)
         return create_access_token(user.id, expires_in=DEMO_TOKEN_LIFETIME_SECONDS)
+
+    async def usage(self, session: AsyncSession, user_id: str) -> DemoUsageResponse:
+        row = await _repo.get_usage(session, user_id)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not a demo user")
+        limits = get_limits()
+        return DemoUsageResponse(
+            questions_used=row.questions_used,
+            questions_left=max(0, limits.max_questions - row.questions_used),
+            tokens_used=row.tokens_used,
+            tokens_left=max(0, limits.max_tokens_per_user - row.tokens_used),
+        )

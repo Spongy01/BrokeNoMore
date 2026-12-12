@@ -134,6 +134,13 @@ class QueryResponse(BaseModel):
     pending_transactions: list[PendingTransaction] | None = None
 
 
+class DemoUsageResponse(BaseModel):
+    questions_used: int
+    questions_left: int
+    tokens_used: int
+    tokens_left: int
+
+
 class ResumeRequest(BaseModel):
     approved: bool
 

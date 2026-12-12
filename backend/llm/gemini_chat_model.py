@@ -88,6 +88,16 @@ class GeminiChatModel(BaseChatModel):
             )
         return AIMessage(content=response.text or "")
 
+    # LangChain drops each call's llm_output unless the model combines it; callbacks (token
+    # counting, Langfuse) read the usage from the combined output.
+    def _combine_llm_outputs(self, llm_outputs: list[dict | None]) -> dict:
+        usage: dict = {}
+        for output in llm_outputs:
+            for key, value in ((output or {}).get("token_usage") or {}).items():
+                usage[key] = usage.get(key, 0) + value
+        model_name = next((o["model_name"] for o in llm_outputs if o and "model_name" in o), None)
+        return {"token_usage": usage, "model_name": model_name}
+
     # --- LangChain required interface ---
 
     def _generate(

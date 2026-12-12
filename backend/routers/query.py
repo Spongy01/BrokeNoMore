@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from database import get_db
+from demo.limits import check_query_allowed, check_resume_allowed
 from models import User
 from schemas import QueryRequest, QueryResponse, ResumeRequest, ThreadHistoryResponse
 from services.agent_service import get_thread_history, resume_agent, run_agent
@@ -29,6 +30,7 @@ async def query(
     else:
         thread_id = str(uuid4())
 
+    await check_query_allowed(user_id, data.message)
     text, thread_id, _, pending = await run_agent(
         user_id=user_id,
         message=data.message,
@@ -59,6 +61,7 @@ async def resume(
     session: AsyncSession = Depends(get_db),
 ) -> QueryResponse:
     await _thread_service.validate_access(session, thread_id, current_user.id)
+    await check_resume_allowed(current_user.id)
     text, thread_id, _, pending = await resume_agent(
         user_id=current_user.id,
         thread_id=thread_id,

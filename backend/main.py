@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
 from demo.guards import check_jwt_secret, demo_mode_enabled
-from models import DemoSession, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
+from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
 from routers import transactions, query
 from routers.auth import router as auth_router
 from services.agent_service import close_graph

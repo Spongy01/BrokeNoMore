@@ -17,6 +17,7 @@ from langfuse.types import TraceContext
 
 from pydantic import ValidationError
 
+from demo.limits import new_usage_collector, record_usage
 from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
 from tools import (
@@ -294,12 +295,18 @@ async def _run_graph(
             "recursion_limit": 10,
             "callbacks": [langfuse_handler],
         }
+        usage = new_usage_collector()  # None unless DEMO_MODE is on
+        if usage:
+            config["callbacks"].append(usage)
         try:
-            result = await graph.ainvoke(graph_input, config=config)
-            messages = result["messages"]
-        except GraphRecursionError:
-            # Out of steps: answer from the tool results already gathered (tools turned off)
-            messages = await _answer_at_step_limit(graph, thread_id, config)
+            try:
+                result = await graph.ainvoke(graph_input, config=config)
+                messages = result["messages"]
+            except GraphRecursionError:
+                # Out of steps: answer from the tool results already gathered (tools turned off)
+                messages = await _answer_at_step_limit(graph, thread_id, config)
+        finally:
+            await record_usage(user_id, usage)
 
         pending = _pending_from_snapshot(await graph.aget_state(_thread_config(thread_id)))
 

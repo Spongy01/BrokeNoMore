@@ -38,6 +38,33 @@ class DemoSession(Base):
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 
+class DemoUsage(Base):
+    """Per demo user running totals, checked against the demo limits."""
+    __tablename__ = "demo_usage"
+
+    user_id = Column(String(36), ForeignKey("users.id"), primary_key=True)
+    questions_used = Column(Integer, nullable=False, default=0)
+    tokens_used = Column(Integer, nullable=False, default=0)
+    transactions_added = Column(Integer, nullable=False, default=0)
+
+
+class DemoDailyUsage(Base):
+    """Tokens used across all demo users on one day (America/New_York), YYYY-MM-DD."""
+    __tablename__ = "demo_daily_usage"
+
+    day = Column(String(10), primary_key=True)
+    tokens_used = Column(Integer, nullable=False, default=0)
+
+
+class DemoStart(Base):
+    """One row per /demo/start call, for the per-IP hourly limit."""
+    __tablename__ = "demo_starts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ip = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime, nullable=False)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
 

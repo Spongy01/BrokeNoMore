@@ -3,11 +3,13 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import text
+from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from categories import CATEGORIES
 from database import async_session_maker
+from demo.limits import check_transaction_allowed
 from schemas import TransactionCreate, TransactionInput
 from services.transaction_service import TransactionService
 
@@ -149,6 +151,10 @@ async def add_transaction(user_id: str, **args) -> dict:
         data = validate_new_transaction(args)
     except ValidationError as exc:
         return {"error": validation_error_message(exc)}
+    try:
+        await check_transaction_allowed(user_id, data.amount)  # demo limits; no-op otherwise
+    except HTTPException as exc:
+        return {"error": exc.detail}
     full = TransactionCreate(**data.model_dump(), user_id=user_id)
     async with async_session_maker() as session:
         saved = await _service.add_transaction(session, full)

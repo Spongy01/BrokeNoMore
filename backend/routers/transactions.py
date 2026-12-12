@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth import get_current_user
 from database import get_db
 from demo.guards import CSV_UPLOAD_BLOCKED, block_in_demo
+from demo.limits import check_transaction_allowed
 from models import User
 from schemas import CsvUploadResponse, TransactionCreate, TransactionInput, TransactionResponse
 from services.transaction_service import TransactionService
@@ -19,6 +20,7 @@ async def create_transaction(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
+    await check_transaction_allowed(current_user.id, data.amount)
     full_data = TransactionCreate(**data.model_dump(), user_id=current_user.id)
     return await _service.add_transaction(session, full_data)
 
