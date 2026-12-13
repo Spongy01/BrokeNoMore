@@ -201,6 +201,13 @@ def _message_text(content: str | list) -> str:
     return "".join(parts)
 
 
+async def delete_thread_checkpoints(thread_ids: list[str]) -> None:
+    """Delete the saved conversation state of these threads (the checkpointer's own method)."""
+    graph = await _get_graph()
+    for thread_id in thread_ids:
+        await graph.checkpointer.adelete_thread(thread_id)
+
+
 async def close_graph() -> None:
     """Close the checkpointer connection. Scripts must call this before exiting: aiosqlite
     runs a non-daemon thread, so an open connection keeps the process alive after main() ends."""

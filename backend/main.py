@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import init_db
+from demo.cleanup import start_cleanup_task, stop_cleanup_task
 from demo.guards import check_jwt_secret, demo_mode_enabled
 from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
 from routers import transactions, query
@@ -18,7 +19,9 @@ from services.agent_service import close_graph
 async def lifespan(app: FastAPI):
     check_jwt_secret()
     await init_db()
+    cleanup_task = start_cleanup_task()  # None unless DEMO_MODE is on
     yield
+    await stop_cleanup_task(cleanup_task)
     await close_graph()  # close the checkpointer connection so the process can exit
 
 

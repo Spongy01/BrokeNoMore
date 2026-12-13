@@ -191,6 +191,15 @@ With `DEMO_MODE=true`, `POST /demo/start` creates a visitor account filled with 
 
 Token limits are checked before a run, so a visitor can go over by up to one run's cost. With `DEMO_MODE=false` none of this is active and nothing is counted.
 
+Old demo visitors are removed by a background job that runs once at startup and then on a timer, only when `DEMO_MODE=true`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEMO_USER_TTL_HOURS` | 6 | A demo user is removed this long after they started (the same as the token lifetime) |
+| `DEMO_CLEANUP_INTERVAL_MINUTES` | 30 | How often the job runs |
+
+It only ever selects users that have a demo session record and an `@demo.local` email, so a real account is never touched. For each expired user it deletes their saved chat state, chat thread records, transactions, usage record and the user itself. It also drops `/demo/start` records older than an hour and daily token totals older than 7 days, logs one summary line per run, and logs and skips any failure without stopping the app.
+
 ### Run the backend
 
 ```bash

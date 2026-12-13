@@ -4,7 +4,19 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage
+from models import (
+    DemoDailyUsage,
+    DemoSession,
+    DemoStart,
+    DemoUsage,
+    PasswordResetToken,
+    Transaction,
+    User,
+    UserThread,
+)
+
+# Only accounts with this email ending (and a demo_sessions row) are ever cleaned up
+DEMO_EMAIL_SUFFIX = "@demo.local"
 
 # Columns of DemoUsage that can be counted up against a limit
 _COUNTERS = {
@@ -82,6 +94,57 @@ class DemoRepository:
         session.add(DemoStart(ip=ip, created_at=now))
         await session.commit()
 
-    async def delete_starts_before(self, session: AsyncSession, before: datetime) -> None:
-        await session.execute(delete(DemoStart).where(DemoStart.created_at < before))
+    async def delete_starts_before(self, session: AsyncSession, before: datetime) -> int:
+        result = await session.execute(delete(DemoStart).where(DemoStart.created_at < before))
         await session.commit()
+        return result.rowcount
+
+    # --- cleanup of old demo users ---
+
+    async def expired_demo_user_ids(self, session: AsyncSession, created_before: datetime) -> list[str]:
+        """Demo users whose session is older than the cutoff. A user is only returned if it has a
+        demo_sessions row AND an @demo.local email, so a real account can never match."""
+        result = await session.execute(
+            select(DemoSession.user_id)
+            .join(User, User.id == DemoSession.user_id)
+            .where(
+                DemoSession.created_at < created_before,
+                User.email.endswith(DEMO_EMAIL_SUFFIX),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def thread_ids_for_user(self, session: AsyncSession, user_id: str) -> list[str]:
+        result = await session.execute(select(UserThread.thread_id).where(UserThread.user_id == user_id))
+        return list(result.scalars().all())
+
+    async def delete_demo_user(self, session: AsyncSession, user_id: str) -> dict[str, int]:
+        """Delete one demo user and their rows in one transaction, children before the user (the
+        demo_usage and demo_sessions rows have foreign keys to users). Raises, and deletes
+        nothing, if the user is not a demo user."""
+        is_demo = await session.execute(
+            select(User.id)
+            .join(DemoSession, DemoSession.user_id == User.id)
+            .where(User.id == user_id, User.email.endswith(DEMO_EMAIL_SUFFIX))
+        )
+        if is_demo.scalar_one_or_none() is None:
+            raise ValueError(f"{user_id} is not a demo user; refusing to delete it")
+
+        counts = {}
+        for name, stmt in (
+            ("threads", delete(UserThread).where(UserThread.user_id == user_id)),
+            ("transactions", delete(Transaction).where(Transaction.user_id == user_id)),
+            ("reset_tokens", delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id)),
+            ("usage", delete(DemoUsage).where(DemoUsage.user_id == user_id)),
+            ("sessions", delete(DemoSession).where(DemoSession.user_id == user_id)),
+            ("users", delete(User).where(User.id == user_id, User.email.endswith(DEMO_EMAIL_SUFFIX))),
+        ):
+            counts[name] = (await session.execute(stmt)).rowcount
+        await session.commit()
+        return counts
+
+    async def delete_daily_usage_before(self, session: AsyncSession, day: str) -> int:
+        """Delete daily token totals for days before `day` (YYYY-MM-DD sorts as text)."""
+        result = await session.execute(delete(DemoDailyUsage).where(DemoDailyUsage.day < day))
+        await session.commit()
+        return result.rowcount
