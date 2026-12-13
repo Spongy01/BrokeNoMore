@@ -115,6 +115,19 @@ class TransactionRepository:
         )
         return [{"source": row.source, "total": Decimal(str(row.total))} for row in result]
 
+    async def get_source_names(
+        self, session: AsyncSession, user_id: str, limit: int
+    ) -> list[str]:
+        """The user's distinct, non-empty source names, most used first."""
+        result = await session.execute(
+            select(Transaction.source)
+            .where(Transaction.user_id == user_id, Transaction.source.is_not(None))
+            .group_by(Transaction.source)
+            .order_by(func.count().desc(), Transaction.source)
+            .limit(limit)
+        )
+        return [row.source for row in result]
+
     async def bulk_create(
         self, session: AsyncSession, transactions: list[TransactionCreate]
     ) -> int:

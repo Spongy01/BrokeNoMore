@@ -26,6 +26,8 @@ from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope, scope_g
 from services.user_today import user_today
 from tools import (
     TOOL_DEFINITIONS,
+    load_user_sources,
+    tool_definitions_for,
     add_transaction,
     execute_custom_sql,
     get_category_trend,
@@ -112,7 +114,11 @@ async def _guard(state: MessagesState, config: RunnableConfig) -> Command[Litera
 
 
 async def _call_model(state: MessagesState, config: RunnableConfig) -> dict:
-    model = _model.model_copy(update={"system_prompt": _system_prompt(_today_from_config(config))})
+    # add_transaction's `source` lists this user's own accounts; other tools are unchanged
+    tools = tool_definitions_for((config.get("configurable") or {}).get("sources"))
+    model = _model.model_copy(
+        update={"system_prompt": _system_prompt(_today_from_config(config)), "tool_definitions": tools}
+    )
     response = await model.ainvoke(state["messages"], config=config)
     return {"messages": [response]}
 
@@ -337,6 +343,10 @@ async def _run_graph(
             "recursion_limit": 10,
             "callbacks": [langfuse_handler],
         }
+        try:
+            config["configurable"]["sources"] = await load_user_sources(user_id)
+        except Exception:
+            pass  # without the list, `source` is just an optional account name
         usage = new_usage_collector()  # None unless DEMO_MODE is on
         if usage:
             config["callbacks"].append(usage)

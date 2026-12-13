@@ -1,3 +1,4 @@
+import copy
 import re
 from contextlib import suppress
 from datetime import date, datetime
@@ -15,6 +16,53 @@ from schemas import TransactionCreate, TransactionInput
 from services.transaction_service import TransactionService
 
 _service = TransactionService()
+
+# add_transaction's `source` has no fixed list: each user's own account names go into its
+# description for the run (see tool_definitions_for), and a new account they name still works
+MAX_SOURCE_NAMES = 20
+MAX_SOURCE_NAME_LENGTH = 40
+_SOURCE_DESCRIPTION_PLAIN = "Optional account name the money moved through."
+
+
+def clean_source_names(names: list[str | None]) -> list[str]:
+    """Trimmed, whitespace-collapsed, length-capped, de-duplicated names; at most 20.
+    Names come from user data, so odd characters are flattened before they reach a prompt."""
+    out: list[str] = []
+    for name in names:
+        cleaned = " ".join((name or "").split())[:MAX_SOURCE_NAME_LENGTH].strip()
+        if cleaned and cleaned not in out:
+            out.append(cleaned)
+        if len(out) == MAX_SOURCE_NAMES:
+            break
+    return out
+
+
+async def load_user_sources(user_id: str) -> list[str]:
+    """The source names this user already has (through the service layer), cleaned and capped."""
+    async with async_session_maker() as session:
+        # More than 20 are read so that names which clean up to the same text don't eat the cap
+        names = await _service.get_source_names(session, user_id, MAX_SOURCE_NAMES * 5)
+    return clean_source_names(names)
+
+
+def tool_definitions_for(sources: list[str] | None) -> list[dict]:
+    """TOOL_DEFINITIONS with this user's account names in add_transaction's `source`
+    description. Every other tool's schema is the shared one, untouched."""
+    names = clean_source_names(sources or [])
+    if not names:
+        return TOOL_DEFINITIONS
+    note = (
+        "Use one of the user's existing accounts, written exactly: "
+        + ", ".join(names)
+        + ". Only use a different name if the user clearly names an account that isn't listed."
+    )
+    out = []
+    for tool in TOOL_DEFINITIONS:
+        if tool["name"] == "add_transaction":
+            tool = copy.deepcopy(tool)
+            tool["parameters"]["properties"]["source"]["description"] = note
+        out.append(tool)
+    return out
 
 
 def _to_float(value) -> float:
@@ -257,7 +305,7 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "get_spending_by_source",
-        "description": "Returns total spending grouped by bank account or card source (e.g. Chase Checking, Discover Credit)",
+        "description": "Returns total spending grouped by bank account or card source (each bank account or card)",
         "parameters": {
             "type": "object",
             "properties": {},
@@ -321,8 +369,7 @@ TOOL_DEFINITIONS = [
                 },
                 "source": {
                     "type": "string",
-                    "enum": ["Chase Checking", "Discover Credit", "Cash"],
-                    "description": "Optional account the money moved through.",
+                    "description": _SOURCE_DESCRIPTION_PLAIN,
                 },
             },
             "required": ["amount", "transaction_type", "category", "description", "date"],

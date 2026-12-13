@@ -60,6 +60,11 @@ class TransactionService:
     ) -> list[dict]:
         return await _repo.get_spending_by_source(session, user_id)
 
+    async def get_source_names(
+        self, session: AsyncSession, user_id: str, limit: int = 100
+    ) -> list[str]:
+        return await _repo.get_source_names(session, user_id, limit)
+
     async def bulk_create(
         self, session: AsyncSession, transactions: list[TransactionCreate]
     ) -> int:
