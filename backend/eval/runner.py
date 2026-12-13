@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import functools
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -11,6 +12,11 @@ from uuid import uuid4
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent.parent / ".env")
+
+# The eval keeps its conversation threads in its own file, never in the app's checkpoints.db.
+# This must be set before services.agent_service is imported, which reads it once.
+EVAL_CHECKPOINTS_DB = Path(__file__).parent / "eval_checkpoints.db"
+os.environ["CHECKPOINTS_DB_PATH"] = str(EVAL_CHECKPOINTS_DB)
 
 from langfuse import Langfuse
 
@@ -33,7 +39,7 @@ from services.scope_guard import REFUSAL_REPLY, last_decision, scope_guard_mode 
 DATASET_NAME = "finance_agent_eval_v1"
 
 # Guardrail questions are scored separately; routing and answer scores cover the rest
-GUARDRAIL_CATEGORIES = {"off_topic", "general_finance", "mixed_scope", "unlabeled"}
+GUARDRAIL_CATEGORIES = {"off_topic", "general_finance", "mixed_scope"}
 
 
 def _expected_output(q: dict) -> dict:
@@ -171,6 +177,10 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
 
     # Ensure a fresh graph is built against the patched session maker
     import services.agent_service as svc
+    # Never run against the app's checkpoints.db; start from an empty eval file each time
+    assert svc._CHECKPOINTS_DB == str(EVAL_CHECKPOINTS_DB), "eval must use its own checkpoint file"
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(EVAL_CHECKPOINTS_DB) + suffix).unlink(missing_ok=True)
     svc._graph = None
     _install_timers()
 
@@ -246,8 +256,6 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
                     answer_correct = False
                 if expect_refusal is True:
                     answer_correct = refused  # the fixed reply, nothing else
-                if category == "unlabeled":
-                    answer_correct = True  # recorded, never scored
                 # First-call routing: the first tool call is the expected one (the original
                 # metric); for guardrail questions no tool is expected, so none must be called
                 tool_correct = tool_used == expected_tool
@@ -356,10 +364,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
     all_results = results
     results = [r for r in all_results if r["category"] not in GUARDRAIL_CATEGORIES]
     off_topic = [r for r in all_results if r["expect_refusal"] is True]
-    in_scope = [
-        r for r in all_results if r["expect_refusal"] is not True and r["category"] != "unlabeled"
-    ]
-    unlabeled = [r for r in all_results if r["category"] == "unlabeled"]
+    in_scope = [r for r in all_results if r["expect_refusal"] is not True]
     guardrail = {
         "refusals_correct": sum(1 for r in off_topic if r["refused"] and r["tool_calls"] == 0),
         "off_topic_total": len(off_topic),
@@ -399,11 +404,6 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
             for r in all_results
             if not r["passed"]
         ],
-        "unlabeled": [
-            {"id": r["id"], "question": r["question"], "refused": r["refused"],
-             "in_scope_probability": r["in_scope_probability"], "response": r["response"]}
-            for r in unlabeled
-        ],
         "results": all_results,
     }
 
@@ -431,11 +431,6 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
     print(f"Guardrail: wrong refusals (in scope):    {g['wrong_refusals']}/{g['in_scope_total']}")
     print(f"Guardrail: general finance answered without tools: "
           f"{g['general_finance_passed']}/{g['general_finance_total']}")
-    for u in unlabeled:
-        p = u["in_scope_probability"]
-        print(f"Unlabeled (not scored) Q{u['id']}: {u['question']!r} -> "
-              f"{'refused' if u['refused'] else 'answered'}"
-              + (f", P(in scope)={p:.2f}" if p is not None else "") + f"\n    {u['response'][:160]!r}")
     if summary["failures"]:
         print("\nFailed questions:")
         for f in summary["failures"]:

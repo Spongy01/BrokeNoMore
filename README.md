@@ -19,11 +19,12 @@ BrokeNoMore lets you ask plain-English questions about your bank transactions an
 
 - **Conversational finance agent**: ask "How much did I spend on food in March?" and get a direct answer, not a table dump
 - **Gemini function-calling loop** via LangGraph: structured tool selection, multi-turn memory and SQLite checkpointing
-- **7 specialised tools** including a read-only SQL sandbox for arbitrary queries the other tools can't handle
+- **8 specialised tools** including a read-only SQL sandbox for arbitrary queries the other tools can't handle, and `add_transaction`, which asks the user to confirm before anything is saved
 - **CSV ingestion** for Chase Checking and Discover Credit with automatic keyword-based categorisation
 - **JWT auth** with bcrypt password hashing and per-user data isolation
+- **Finance-only guard**: off-topic messages are refused before the agent runs (see [Scope guard](#scope-guard))
 - **Langfuse observability**: every agent run is traced, with span-level latency breakdowns and dataset-linked eval scores
-- **Eval harness**: 33 golden Q&A pairs across 7 query categories, scored on both tool routing and answer accuracy
+- **Eval harness**: 45 questions: 33 golden Q&A pairs across 7 query categories, scored on both tool routing and answer accuracy, plus 12 guardrail questions (off-topic, general finance, mixed)
 
 ---
 
@@ -174,6 +175,22 @@ Langfuse keys and SMTP settings are optional; see the comments in `backend/.env.
 
 `DEMO_MODE` is for the hosted demo (it enables `POST /demo/start`) and should stay `false` for normal use. `SCOPE_GUARD` (`decision`, `llm` or `off`) controls the finance-only guard; see [Scope guard](#scope-guard).
 
+### Hosted demo
+
+With `DEMO_MODE=true`, `POST /demo/start` creates a visitor account filled with generated sample transactions and returns a 6-hour token, and `GET /demo/usage` reports how much of the visitor's allowance is left. Sign-up, login, password reset and CSV upload are blocked, and the app refuses to start without a real `JWT_SECRET`. Demo visitors are limited by these settings in `backend/.env` (defaults shown); over a limit the API answers 429 (or 400 for message length and amount) with a plain message:
+
+| Variable | Default | Limit |
+|---|---|---|
+| `DEMO_MAX_QUESTIONS` | 20 | Questions per visitor |
+| `DEMO_MAX_TOKENS_PER_USER` | 100000 | Gemini tokens per visitor |
+| `DEMO_DAILY_TOKEN_BUDGET` | 1000000 | Gemini tokens per day across all visitors (day boundary is America/New_York) |
+| `DEMO_MAX_MESSAGE_CHARS` | 1000 | Characters per chat message |
+| `DEMO_MAX_TRANSACTIONS` | 50 | Transactions a visitor can add |
+| `DEMO_MAX_TRANSACTION_AMOUNT` | 10000 | Largest amount for one added transaction, in dollars |
+| `DEMO_STARTS_PER_IP_PER_HOUR` | 5 | Calls to `/demo/start` per IP address per hour |
+
+Token limits are checked before a run, so a visitor can go over by up to one run's cost. With `DEMO_MODE=false` none of this is active and nothing is counted.
+
 ### Run the backend
 
 ```bash
@@ -265,6 +282,8 @@ python -m eval.runner --run-name my_eval_run
 python -m eval.metrics --run-name my_eval_run
 ```
 
+The eval keeps its conversation threads in `backend/eval/eval_checkpoints.db` (git-ignored, recreated on every run), so it never writes to the app's `checkpoints.db`.
+
 ---
 
 ## Project Structure
@@ -275,40 +294,58 @@ BrokeNoMore/
 │   ├── main.py                    # App factory, CORS, lifespan
 │   ├── auth.py                    # JWT encode/decode, bcrypt, get_current_user
 │   ├── database.py                # Async engine, session factory, init_db
-│   ├── models.py                  # ORM models (Transaction, User, UserThread)
+│   ├── models.py                  # ORM models (User, PasswordResetToken, UserThread, Transaction, demo usage tables)
 │   ├── schemas.py                 # Pydantic request/response schemas
-│   ├── tools.py                   # 7 tool functions + TOOL_DEFINITIONS
+│   ├── categories.py              # Shared transaction categories
+│   ├── tools.py                   # 8 tool functions + TOOL_DEFINITIONS
+│   ├── demo/
+│   │   ├── router.py              # POST /demo/start, GET /demo/usage (only when DEMO_MODE=true)
+│   │   ├── guards.py              # DEMO_MODE flag, blocks sign-up/login/CSV, JWT_SECRET check
+│   │   ├── limits.py              # Usage limits and token counting
+│   │   └── seed.py                # Generated sample transactions
 │   ├── llm/
 │   │   ├── base.py                # BaseLLMProvider ABC
-│   │   └── gemini.py              # GeminiProvider + GeminiChatModel
+│   │   ├── gemini.py              # GeminiProvider (google-genai)
+│   │   └── gemini_chat_model.py   # GeminiChatModel (LangChain wrapper around GeminiProvider)
 │   ├── routers/
 │   │   ├── auth.py                # Register, login, password reset
-│   │   ├── transactions.py        # Upload CSV, add/list transactions
-│   │   └── query.py               # POST /query → run_agent
+│   │   ├── transactions.py        # Upload CSV, add/list transactions, categories
+│   │   └── query.py               # POST /query, resume a pending confirmation, thread history
 │   ├── services/
-│   │   ├── agent_service.py       # LangGraph graph, run_agent, Langfuse tracing
+│   │   ├── agent_service.py       # LangGraph graph (guard, call_model, call_tools), Langfuse tracing
+│   │   ├── scope_guard.py         # Finance-only guard (decision / llm / off)
 │   │   ├── transaction_service.py # Business logic
 │   │   ├── csv_service.py         # Chase + Discover CSV parsers
+│   │   ├── thread_service.py      # Chat thread ownership checks
+│   │   ├── demo_service.py        # Demo visitor creation and usage
 │   │   └── user_service.py        # Auth business logic
 │   ├── repositories/
-│   │   └── transaction_repo.py    # All SQL: CRUD, aggregations
+│   │   ├── transaction_repo.py    # All SQL: CRUD, aggregations
+│   │   ├── thread_repo.py         # thread_id to user_id mapping
+│   │   ├── user_repo.py           # Users and reset tokens
+│   │   └── demo_repo.py           # Demo usage counters
 │   └── eval/
-│       ├── questions.py           # 33 golden Q&A pairs
-│       ├── fixtures.py            # In-memory test DB seeding
-│       ├── runner.py              # Eval loop, Langfuse scoring
-│       └── metrics.py             # Latency + accuracy reporting
+│       ├── questions.py           # 45 questions (33 golden Q&A pairs, 12 guardrail)
+│       ├── fixtures.py            # Test DB seeding
+│       ├── runner.py              # Eval loop, Langfuse scoring, per-question timing and tokens
+│       ├── metrics.py             # Latency, token and score report from a results file
+│       └── results/               # Saved JSON results from past runs
 ├── frontend/
 │   ├── app/
 │   │   ├── (auth)/                # Login, register, password reset pages
 │   │   └── (protected)/           # Dashboard, chat interface
 │   ├── components/
 │   │   ├── nav.tsx
-│   │   └── upload-csv-dialog.tsx
+│   │   ├── upload-csv-dialog.tsx
+│   │   ├── add-transaction-dialog.tsx
+│   │   └── chat/                  # MarkdownMessage, PendingTransactionCard
 │   └── lib/
 │       ├── api.ts                 # Typed API client
 │       ├── auth-context.tsx       # JWT storage + auth state
+│       ├── chat-storage.ts        # Remembers the current chat thread
 │       └── types.ts
-└── requirements.txt
+├── requirements.txt
+└── requirements-dev.txt           # Adds numpy for the eval metrics
 ```
 
 ---

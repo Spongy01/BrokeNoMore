@@ -9,6 +9,7 @@ backend_v2/.env
 *.db
 *.db-shm
 *.db-wal
+backend/eval/eval_checkpoints.db*
 store
 
 # OS
