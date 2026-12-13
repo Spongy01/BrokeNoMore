@@ -4,6 +4,8 @@ import { useState, useRef, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiGet, apiPost } from '@/lib/api'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import dynamic from 'next/dynamic'
+import { useDemoAsk } from '@/components/demo/demo-ask'
 import { DEMO_MODE, appStorage, refreshDemoUsage } from '@/components/demo/demo-mode'
 import type { PendingTransaction, QueryResponse, ThreadHistory, ToolCall } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,13 @@ interface Message {
   toolCalls?: ToolCall[]
 }
 
+// Written out so the bundler drops the demo code from builds without the flag
+const ExampleChips =
+  process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+  ? dynamic(() => import('@/components/demo/demo-example-chips'))
+  : (() => null) as React.ComponentType<{ onPick: (question: string) => void }>
+const useAsk = process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? useDemoAsk : () => {}
+
 const WELCOME: Message = {
   role: 'assistant',
   content: "Hi! I'm your finance AI. Ask me anything about your spending — for example, \"How much did I spend on food last month?\"",
@@ -33,6 +42,7 @@ export default function ChatPage() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [pending, setPending] = useState<PendingTransaction[] | null>(null)
   const [resolving, setResolving] = useState(false)
+  const [asked, setAsked] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -82,8 +92,8 @@ export default function ChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, pending])
 
-  async function sendMessage() {
-    const text = input.trim()
+  async function sendMessage(question?: string) {
+    const text = (question ?? input).trim()
     if (!text || loading || historyLoading || pending || resolving) return
 
     setInput('')
@@ -118,6 +128,17 @@ export default function ChatPage() {
       refreshDemoUsage(queryClient)
     }
   }
+
+  // Demo: a question picked in the guide or on a chip is sent once the chat is ready; if a
+  // confirmation is waiting it goes into the input box instead
+  useAsk(setAsked)
+  useEffect(() => {
+    if (!asked || loading || historyLoading) return
+    setAsked(null)
+    if (pending || resolving) setInput(asked)
+    else sendMessage(asked)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, loading, historyLoading])
 
   async function resolvePending(approved: boolean) {
     if (!threadId || resolving) return
@@ -209,6 +230,10 @@ export default function ChatPage() {
           </div>
         ))}
 
+        {messages.length === 1 && !loading && !historyLoading && !pending && (
+          <ExampleChips onPick={sendMessage} />
+        )}
+
         {pending && (
           <div className="flex gap-3 justify-start">
             <div className="w-8 h-8 rounded-full bg-indigo-500 flex items-center justify-center text-sm flex-shrink-0 mt-0.5">
@@ -255,7 +280,7 @@ export default function ChatPage() {
           className="flex-1 rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
         />
         <Button
-          onClick={sendMessage}
+          onClick={() => sendMessage()}
           disabled={loading || historyLoading || !!pending || resolving || !input.trim()}
           size="icon"
           className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-10 h-10 flex-shrink-0"

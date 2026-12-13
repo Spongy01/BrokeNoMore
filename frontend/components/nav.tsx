@@ -10,12 +10,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
+import dynamic from 'next/dynamic'
 import { ChevronDown, LayoutDashboard, MessageSquare } from 'lucide-react'
 
 const NAV_LINKS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/chat', label: 'Chat', icon: MessageSquare },
 ]
+
+// Written out so the bundler drops the demo button from builds without the flag
+const HelpButton = process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? dynamic(() => import('@/components/demo/demo-help-button')) : () => null
 
 export default function Nav() {
   const pathname = usePathname()
@@ -42,7 +46,8 @@ export default function Nav() {
         ))}
       </div>
 
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
+        <HelpButton />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

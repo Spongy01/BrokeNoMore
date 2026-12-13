@@ -1,16 +1,20 @@
 import { Fragment, ReactNode } from 'react'
 import Nav from '@/components/nav'
 import DemoGuard from '@/components/demo/demo-guard'
+import dynamic from 'next/dynamic'
 
 // The flag is written out here, not read from DEMO_MODE, so the bundler can drop the demo
 // code from builds without it.
 const Guard = process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? DemoGuard : Fragment
+const Guide =
+  process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? dynamic(() => import('@/components/demo/demo-guide')) : () => null
 
 export default function ProtectedLayout({ children }: { children: ReactNode }) {
   return (
     <Guard>
       <div className="min-h-screen flex flex-col">
         <Nav />
+        <Guide />
         <main className="flex-1 container mx-auto px-6 py-8 max-w-6xl">
           {children}
         </main>
