@@ -37,4 +37,6 @@ class DemoService:
             questions_left=max(0, limits.max_questions - row.questions_used),
             tokens_used=row.tokens_used,
             tokens_left=max(0, limits.max_tokens_per_user - row.tokens_used),
+            max_questions=limits.max_questions,
+            max_tokens=limits.max_tokens_per_user,
         )

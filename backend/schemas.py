@@ -139,6 +139,8 @@ class DemoUsageResponse(BaseModel):
     questions_left: int
     tokens_used: int
     tokens_left: int
+    max_questions: int
+    max_tokens: int
 
 
 class ResumeRequest(BaseModel):

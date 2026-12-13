@@ -10,6 +10,8 @@ interface DemoUsage {
   questions_left: number
   tokens_used: number
   tokens_left: number
+  max_questions: number
+  max_tokens: number
 }
 
 /** Thin bar on every page in demo mode. */
@@ -20,19 +22,19 @@ export default function DemoBanner() {
     queryFn: () => apiGet<DemoUsage>('/demo/usage'),
     enabled: !!token,
     staleTime: 0,
-    retry: false,
+    retry: 1,
   })
+
+  // If the request failed there is no data, and the banner shows without either count.
+  const nf = new Intl.NumberFormat('en-US')
+  const counts = data
+    ? `${nf.format(data.questions_left)} of ${nf.format(data.max_questions)} questions left · ${nf.format(data.tokens_left)} of ${nf.format(data.max_tokens)} tokens left`
+    : null
 
   return (
     <div className="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-4 py-1.5 text-center">
       Demo account with sample data. It resets when you close this tab.
-      {data && (
-        <span className="ml-2 font-semibold">
-          {data.questions_left === 0
-            ? 'No questions left.'
-            : `${data.questions_left} ${data.questions_left === 1 ? 'question' : 'questions'} left.`}
-        </span>
-      )}
+      {counts && <span className="ml-2 font-semibold">{counts}</span>}
     </div>
   )
 }
