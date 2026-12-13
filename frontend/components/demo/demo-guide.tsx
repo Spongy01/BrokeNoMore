@@ -68,7 +68,7 @@ export default function DemoGuide() {
         <DialogHeader>
           <DialogTitle className="text-indigo-900">Welcome to the BrokeNoMore demo</DialogTitle>
           <DialogDescription>
-            A finance assistant that answers questions about your spending. Here is how to try it.
+            An AI agent that answers questions about spending. You&rsquo;re using made-up bank data, so ask anything.
           </DialogDescription>
         </DialogHeader>
 
@@ -145,8 +145,8 @@ export default function DemoGuide() {
                   <li>Read-only Text-to-SQL for questions the other tools can&rsquo;t answer.</li>
                   <li>A confirm step before anything is written.</li>
                   <li>
-                    A set of 33 test questions, where it picks the right tool first 97% of the
-                    time.
+                    An eval set of 33 questions, where it picks the right tool on the first try 97%
+                    of the time.
                   </li>
                 </ul>
               </section>
