@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiGet, apiPost } from '@/lib/api'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import { DEMO_MODE, appStorage, refreshDemoUsage } from '@/components/demo/demo-mode'
 import type { PendingTransaction, QueryResponse, ThreadHistory } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,7 +36,7 @@ export default function ChatPage() {
 
   // Restore the saved conversation on mount
   useEffect(() => {
-    const saved = localStorage.getItem(THREAD_ID_KEY)
+    const saved = appStorage().getItem(THREAD_ID_KEY)
     if (!saved) return
     let cancelled = false
     setHistoryLoading(true)
@@ -50,7 +51,7 @@ export default function ChatPage() {
         if (cancelled) return
         // Unknown or foreign thread: forget it and start fresh, silently
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-          localStorage.removeItem(THREAD_ID_KEY)
+          appStorage().removeItem(THREAD_ID_KEY)
         } else {
           // Transient failure: keep the thread so the next message still continues it
           setThreadId(saved)
@@ -65,7 +66,7 @@ export default function ChatPage() {
   }, [])
 
   function startNewChat() {
-    localStorage.removeItem(THREAD_ID_KEY)
+    appStorage().removeItem(THREAD_ID_KEY)
     setThreadId(null)
     setMessages([WELCOME])
     setPending(null)
@@ -90,7 +91,7 @@ export default function ChatPage() {
         : { message: text }
       const data = await apiPost<QueryResponse>('/query', body)
       setThreadId(data.thread_id)
-      localStorage.setItem(THREAD_ID_KEY, data.thread_id)
+      appStorage().setItem(THREAD_ID_KEY, data.thread_id)
       if (data.pending_transactions?.length) {
         setPending(data.pending_transactions)
       } else {
@@ -106,6 +107,7 @@ export default function ChatPage() {
       ])
     } finally {
       setLoading(false)
+      refreshDemoUsage(queryClient)
     }
   }
 
@@ -134,6 +136,7 @@ export default function ChatPage() {
       ])
     } finally {
       setResolving(false)
+      refreshDemoUsage(queryClient)
     }
   }
 
@@ -145,7 +148,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-7rem)]">
+    <div className={cn('flex flex-col', DEMO_MODE ? 'h-[calc(100vh-8.75rem)]' : 'h-[calc(100vh-7rem)]')}>
       <div className="flex justify-end pb-2">
         <Button
           variant="ghost"

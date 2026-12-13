@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import { DEMO_MODE, appStorage } from '@/components/demo/demo-mode'
 
 interface AuthUser {
   email: string
@@ -23,8 +24,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
 
   useEffect(() => {
-    const stored = localStorage.getItem('brokenomore_token')
-    const email = localStorage.getItem('brokenomore_email')
+    const stored = appStorage().getItem('brokenomore_token')
+    const email = appStorage().getItem('brokenomore_email')
     if (stored && email) {
       setToken(stored)
       setUser({ email })
@@ -32,17 +33,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   function login(token: string, email: string) {
-    localStorage.setItem('brokenomore_token', token)
-    localStorage.setItem('brokenomore_email', email)
-    document.cookie = `brokenomore_token=${token}; path=/; max-age=3600; SameSite=Lax`
+    appStorage().setItem('brokenomore_token', token)
+    appStorage().setItem('brokenomore_email', email)
+    // The demo keeps its token in sessionStorage only (no cookie that outlives the tab)
+    if (!DEMO_MODE) document.cookie = `brokenomore_token=${token}; path=/; max-age=3600; SameSite=Lax`
     setToken(token)
     setUser({ email })
   }
 
   async function logout() {
-    localStorage.removeItem('brokenomore_token')
-    localStorage.removeItem('brokenomore_email')
-    localStorage.removeItem(THREAD_ID_KEY)
+    appStorage().removeItem('brokenomore_token')
+    appStorage().removeItem('brokenomore_email')
+    appStorage().removeItem(THREAD_ID_KEY)
     document.cookie = 'brokenomore_token=; path=/; max-age=0'
     setToken(null)
     setUser(null)

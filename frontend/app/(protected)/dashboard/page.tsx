@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiGet } from '@/lib/api'
 import type { Transaction } from '@/lib/types'
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Plus, Upload } from 'lucide-react'
 import UploadCsvDialog from '@/components/upload-csv-dialog'
 import AddTransactionDialog from '@/components/add-transaction-dialog'
+import DemoCsvTip from '@/components/demo/csv-disabled'
 
 function formatCurrency(amount: string | number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
@@ -32,6 +33,10 @@ function formatDate(dateStr: string) {
     year: 'numeric',
   })
 }
+
+// The flag is written out here, not read from DEMO_MODE, so the bundler can drop the demo
+// code from builds without it.
+const CsvTip = process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? DemoCsvTip : Fragment
 
 export default function DashboardPage() {
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -85,16 +90,18 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card
-          className="border-indigo-200 bg-indigo-500 cursor-pointer hover:bg-indigo-600 transition-colors"
-          onClick={() => setUploadOpen(true)}
-        >
-          <CardContent className="flex flex-col items-center justify-center h-full py-6 gap-1">
-            <Upload className="w-6 h-6 text-white" />
-            <p className="text-sm font-bold text-white">Upload CSV</p>
-            <p className="text-xs text-indigo-200">Chase · Discover</p>
-          </CardContent>
-        </Card>
+        <CsvTip>
+          <Card
+            className="border-indigo-200 bg-indigo-500 cursor-pointer hover:bg-indigo-600 transition-colors"
+            onClick={() => setUploadOpen(true)}
+          >
+            <CardContent className="flex flex-col items-center justify-center h-full py-6 gap-1">
+              <Upload className="w-6 h-6 text-white" />
+              <p className="text-sm font-bold text-white">Upload CSV</p>
+              <p className="text-xs text-indigo-200">Chase · Discover</p>
+            </CardContent>
+          </Card>
+        </CsvTip>
       </div>
 
       <Card className="border-indigo-200">
@@ -123,12 +130,14 @@ export default function DashboardPage() {
           {!isLoading && !isError && transactions.length === 0 && (
             <div className="text-center py-12">
               <p className="text-gray-500 text-sm mb-3">No transactions yet.</p>
-              <Button
-                onClick={() => setUploadOpen(true)}
-                className="bg-indigo-500 hover:bg-indigo-600 text-white text-sm"
-              >
-                <Upload className="w-4 h-4 mr-1.5" /> Upload a CSV to get started
-              </Button>
+              <CsvTip>
+                <Button
+                  onClick={() => setUploadOpen(true)}
+                  className="bg-indigo-500 hover:bg-indigo-600 text-white text-sm"
+                >
+                  <Upload className="w-4 h-4 mr-1.5" /> Upload a CSV to get started
+                </Button>
+              </CsvTip>
             </div>
           )}
           {!isLoading && sorted.length > 0 && (

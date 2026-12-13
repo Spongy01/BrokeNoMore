@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import DemoStart from '@/components/demo/demo-start'
 
 const schema = z.object({
   email: z.string().email('Enter a valid email'),
@@ -26,7 +27,13 @@ const schema = z.object({
 })
 type FormValues = z.infer<typeof schema>
 
+// In demo mode the login page is the "Try the demo" screen. The flag is written out here, not
+// read from DEMO_MODE, so the bundler can drop the demo code from builds without it.
 export default function LoginPage() {
+  return process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? <DemoStart /> : <LoginForm />
+}
+
+function LoginForm() {
   const { login } = useAuth()
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)

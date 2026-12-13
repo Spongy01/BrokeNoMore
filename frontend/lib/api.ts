@@ -1,4 +1,5 @@
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import { appStorage, demoErrorMessage } from '@/components/demo/demo-mode'
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
@@ -12,13 +13,13 @@ export class ApiError extends Error {
 
 function getToken(): string | null {
   if (typeof window === 'undefined') return null
-  return localStorage.getItem('brokenomore_token')
+  return appStorage().getItem('brokenomore_token')
 }
 
 function clearAuthAndRedirect(): never {
-  localStorage.removeItem('brokenomore_token')
-  localStorage.removeItem('brokenomore_email')
-  localStorage.removeItem(THREAD_ID_KEY)
+  appStorage().removeItem('brokenomore_token')
+  appStorage().removeItem('brokenomore_email')
+  appStorage().removeItem(THREAD_ID_KEY)
   document.cookie = 'brokenomore_token=; path=/; max-age=0'
   window.location.href = '/login'
   throw new Error('Unauthorized')
@@ -47,7 +48,7 @@ async function request(path: string, options: RequestInit): Promise<Response> {
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await request(path, {})
-  if (!res.ok) throw new ApiError(await parseError(res), res.status)
+  if (!res.ok) throw new ApiError(demoErrorMessage(await parseError(res), res.status), res.status)
   return res.json()
 }
 
@@ -58,7 +59,7 @@ export async function apiPost<T>(path: string, body: object): Promise<T> {
     body: JSON.stringify(body),
   })
   if (res.status === 204) return undefined as T
-  if (!res.ok) throw new ApiError(await parseError(res), res.status)
+  if (!res.ok) throw new ApiError(demoErrorMessage(await parseError(res), res.status), res.status)
   return res.json()
 }
 
