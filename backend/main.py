@@ -54,7 +54,7 @@ if demo_mode_enabled():
     app.include_router(demo_router)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     """For the host's health check: touches neither the database nor Gemini."""
     return {"status": "ok"}
