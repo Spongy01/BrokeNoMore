@@ -1,7 +1,9 @@
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
 import { appStorage, demoErrorMessage } from '@/components/demo/demo-mode'
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+// The only place the backend URL is read: NEXT_PUBLIC_API_URL, defaulting to the local backend
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+const BASE_URL = API_URL
 
 export class ApiError extends Error {
   status: number
@@ -52,8 +54,13 @@ export async function apiGet<T>(path: string): Promise<T> {
   return res.json()
 }
 
-export async function apiPost<T>(path: string, body: object): Promise<T> {
+export async function apiPost<T>(
+  path: string,
+  body: object,
+  options?: { signal?: AbortSignal }
+): Promise<T> {
   const res = await request(path, {
+    signal: options?.signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
+import { API_URL } from '@/lib/api'
 import { DEMO_MODE, appStorage } from '@/components/demo/demo-mode'
 
 interface AuthUser {
@@ -49,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null)
     setUser(null)
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}/auth/logout`, {
+      await fetch(`${API_URL}/auth/logout`, {
         method: 'POST',
       })
     } catch {

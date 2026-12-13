@@ -173,6 +173,8 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 Langfuse keys and SMTP settings are optional; see the comments in `backend/.env.example`. Without SMTP, password-reset links are printed to the backend log.
 
+`ALLOWED_ORIGINS` is a comma-separated list of browser origins allowed to call the API (CORS). It defaults to `http://localhost:3000`, so local use needs nothing; on a host, set it to the frontend's URL.
+
 `DEMO_MODE` is for the hosted demo (it enables `POST /demo/start`) and should stay `false` for normal use. `SCOPE_GUARD` (`decision`, `llm` or `off`) controls the finance-only guard; see [Scope guard](#scope-guard).
 
 ### Hosted demo
@@ -220,6 +222,33 @@ npm run dev
 ```
 
 UI available at `http://localhost:3000`. It talks to the backend at `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Register an account on the sign-up page, then upload a CSV from the dashboard.
+
+### Deploying
+
+The backend runs on [Render](https://render.com) and the frontend on [Vercel](https://vercel.com). Deploy the backend first, because the frontend needs its URL. Put values in each host's environment settings, never in the repo.
+
+**Backend on Render** (Web Service, connected to this repo)
+
+| Setting | Value |
+|---|---|
+| Root Directory | `backend` |
+| Python version | read from `backend/.python-version` |
+| Build Command | `pip install -r ../requirements.txt` |
+| Start Command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/health` |
+
+Environment variables: `GOOGLE_API_KEY` and `JWT_SECRET` (required), `ALLOWED_ORIGINS` (the Vercel URL, e.g. `https://your-app.vercel.app`; several origins are comma-separated, no trailing slash needed), and `DEMO_MODE=true` for a public demo. Everything else in `backend/.env.example` is optional, including the `DEMO_*` limits, `SCOPE_GUARD`, `GEMINI_MODEL`, and the Langfuse keys.
+
+The databases are SQLite files in the service's working directory, and Render's free instances have no persistent disk, so data resets on every restart or redeploy. That suits the demo, which creates fresh sample data per visitor. To keep real data, attach a disk and point `DATABASE_URL` and `CHECKPOINTS_DB_PATH` at it. A free instance also sleeps when idle, so the first request after a pause can take up to a minute.
+
+**Frontend on Vercel**
+
+| Setting | Value |
+|---|---|
+| Root Directory | `frontend` |
+| Framework Preset | Next.js (detected) |
+
+Environment variables: `NEXT_PUBLIC_API_URL` (the Render service URL, e.g. `https://your-api.onrender.com`) and, for the demo, `NEXT_PUBLIC_DEMO_MODE=true`. Both are read at build time, so redeploy after changing them.
 
 ---
 

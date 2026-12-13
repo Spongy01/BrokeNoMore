@@ -1,6 +1,7 @@
 from dotenv import load_dotenv
 load_dotenv()
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -27,9 +28,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="BrokeNoMore API", version="2.0.0", lifespan=lifespan)
 
+
+def allowed_origins() -> list[str]:
+    """Browser origins allowed to call the API: ALLOWED_ORIGINS, comma-separated. Defaults to the
+    local frontend. A trailing slash is dropped, since browsers send origins without one."""
+    raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000")
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()] or ["http://localhost:3000"]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins(),
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
@@ -43,6 +52,12 @@ if demo_mode_enabled():
     from demo.router import router as demo_router
 
     app.include_router(demo_router)
+
+
+@app.get("/health")
+async def health():
+    """For the host's health check: touches neither the database nor Gemini."""
+    return {"status": "ok"}
 
 
 @app.get("/")
