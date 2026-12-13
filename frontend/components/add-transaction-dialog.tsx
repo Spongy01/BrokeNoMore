@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { todayDateOnly } from '@/lib/date-only'
 
 interface Props {
   open: boolean
@@ -55,20 +56,13 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>
 
-// Today in the user's local time zone (toISOString() would give the UTC date)
-function todayLocal(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
 function defaults(): FormValues {
   return {
     amount: '',
     transaction_type: 'debit',
     category: '',
     description: '',
-    date: todayLocal(),
+    date: todayDateOnly(),
     source: NO_SOURCE,
   }
 }

@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { formatDateOnly } from '@/lib/date-only'
 import type { PendingTransaction } from '@/lib/types'
 
 interface Props {
@@ -10,16 +11,6 @@ interface Props {
 
 function formatCurrency(amount: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(amount))
-}
-
-// Parse YYYY-MM-DD as a local date (new Date('2026-01-05') would be UTC and can show the day before)
-function formatDate(dateStr: string) {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
 }
 
 export function PendingTransactionCard({ transactions, busy, onConfirm, onCancel }: Props) {
@@ -36,7 +27,7 @@ export function PendingTransactionCard({ transactions, busy, onConfirm, onCancel
             className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs"
           >
             <dt className="text-gray-500">Date</dt>
-            <dd className="text-gray-800">{formatDate(t.date)}</dd>
+            <dd className="text-gray-800">{formatDateOnly(t.date)}</dd>
             <dt className="text-gray-500">Amount</dt>
             <dd
               className={

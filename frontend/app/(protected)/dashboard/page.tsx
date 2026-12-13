@@ -18,20 +18,13 @@ import { Button } from '@/components/ui/button'
 import { Plus, Upload } from 'lucide-react'
 import UploadCsvDialog from '@/components/upload-csv-dialog'
 import AddTransactionDialog from '@/components/add-transaction-dialog'
+import { compareDateOnly, formatDateOnly } from '@/lib/date-only'
 import DemoCsvTip from '@/components/demo/csv-disabled'
 
 function formatCurrency(amount: string | number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     Number(amount)
   )
-}
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
 }
 
 // The flag is written out here, not read from DEMO_MODE, so the bundler can drop the demo
@@ -48,7 +41,7 @@ export default function DashboardPage() {
   })
 
   const sorted = [...transactions].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    (a, b) => compareDateOnly(b.date, a.date)
   )
 
   const totalSpend = transactions
@@ -164,7 +157,7 @@ export default function DashboardPage() {
                     <TableCell className="font-medium text-gray-800 text-sm">
                       {t.description}
                     </TableCell>
-                    <TableCell className="text-gray-500 text-sm">{formatDate(t.date)}</TableCell>
+                    <TableCell className="text-gray-500 text-sm">{formatDateOnly(t.date)}</TableCell>
                     <TableCell>
                       <Badge
                         variant="secondary"
