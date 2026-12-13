@@ -31,7 +31,7 @@ async def query(
         thread_id = str(uuid4())
 
     await check_query_allowed(user_id, data.message)
-    text, thread_id, _, pending = await run_agent(
+    text, thread_id, _, pending, tool_calls = await run_agent(
         user_id=user_id,
         message=data.message,
         thread_id=thread_id,
@@ -40,7 +40,9 @@ async def query(
     # Persist new thread → owner mapping (no-op if already registered)
     await _thread_service.register(session, thread_id, user_id)
 
-    return QueryResponse(response=text, thread_id=thread_id, pending_transactions=pending)
+    return QueryResponse(
+        response=text, thread_id=thread_id, pending_transactions=pending, tool_calls=tool_calls
+    )
 
 
 @router.get("/{thread_id}/messages", response_model=ThreadHistoryResponse)
@@ -62,9 +64,11 @@ async def resume(
 ) -> QueryResponse:
     await _thread_service.validate_access(session, thread_id, current_user.id)
     await check_resume_allowed(current_user.id)
-    text, thread_id, _, pending = await resume_agent(
+    text, thread_id, _, pending, tool_calls = await resume_agent(
         user_id=current_user.id,
         thread_id=thread_id,
         approved=data.approved,
     )
-    return QueryResponse(response=text, thread_id=thread_id, pending_transactions=pending)
+    return QueryResponse(
+        response=text, thread_id=thread_id, pending_transactions=pending, tool_calls=tool_calls
+    )

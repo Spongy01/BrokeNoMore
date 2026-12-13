@@ -5,17 +5,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiGet, apiPost } from '@/lib/api'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
 import { DEMO_MODE, appStorage, refreshDemoUsage } from '@/components/demo/demo-mode'
-import type { PendingTransaction, QueryResponse, ThreadHistory } from '@/lib/types'
+import type { PendingTransaction, QueryResponse, ThreadHistory, ToolCall } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SendHorizontal, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage'
 import { PendingTransactionCard } from '@/components/chat/PendingTransactionCard'
+import { ToolCallsPanel } from '@/components/chat/ToolCallsPanel'
 
 interface Message {
   role: 'user' | 'assistant' | 'error'
   content: string
+  toolCalls?: ToolCall[]
 }
 
 const WELCOME: Message = {
@@ -44,7 +46,10 @@ export default function ChatPage() {
       .then(history => {
         if (cancelled) return
         setThreadId(saved)
-        setMessages([WELCOME, ...history.messages])
+        setMessages([
+          WELCOME,
+          ...history.messages.map(m => ({ role: m.role, content: m.content, toolCalls: m.tool_calls })),
+        ])
         setPending(history.pending_transactions)
       })
       .catch(err => {
@@ -95,7 +100,10 @@ export default function ChatPage() {
       if (data.pending_transactions?.length) {
         setPending(data.pending_transactions)
       } else {
-        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+        setMessages(prev => [
+          ...prev,
+          { role: 'assistant', content: data.response, toolCalls: data.tool_calls },
+        ])
       }
     } catch (err) {
       setMessages(prev => [
@@ -121,7 +129,10 @@ export default function ChatPage() {
       )
       setPending(data.pending_transactions?.length ? data.pending_transactions : null)
       if (!data.pending_transactions?.length) {
-        setMessages(prev => [...prev, { role: 'assistant', content: data.response }])
+        setMessages(prev => [
+          ...prev,
+          { role: 'assistant', content: data.response, toolCalls: data.tool_calls },
+        ])
       }
       if (approved) queryClient.invalidateQueries({ queryKey: ['transactions'] })
     } catch (err) {
@@ -175,15 +186,25 @@ export default function ChatPage() {
             )}
             <div
               className={cn(
-                'max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
-                msg.role === 'user'
-                  ? 'bg-indigo-500 text-white rounded-tr-sm'
-                  : msg.role === 'error'
-                  ? 'bg-red-50 border border-red-200 text-red-700 rounded-tl-sm'
-                  : 'bg-white border border-indigo-200 text-gray-800 rounded-tl-sm'
+                'flex flex-col gap-1 max-w-[75%]',
+                msg.role === 'user' ? 'items-end' : 'items-start'
               )}
             >
-              {msg.role === 'assistant' ? <MarkdownMessage content={msg.content} /> : msg.content}
+              <div
+                className={cn(
+                  'rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+                  msg.role === 'user'
+                    ? 'bg-indigo-500 text-white rounded-tr-sm'
+                    : msg.role === 'error'
+                    ? 'bg-red-50 border border-red-200 text-red-700 rounded-tl-sm'
+                    : 'bg-white border border-indigo-200 text-gray-800 rounded-tl-sm'
+                )}
+              >
+                {msg.role === 'assistant' ? <MarkdownMessage content={msg.content} /> : msg.content}
+              </div>
+              {msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0 && (
+                <ToolCallsPanel calls={msg.toolCalls} />
+              )}
             </div>
           </div>
         ))}

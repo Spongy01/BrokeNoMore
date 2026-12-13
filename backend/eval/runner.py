@@ -210,7 +210,7 @@ async def run_eval(run_name: str, timeout: int = QUESTION_TIMEOUT_S, only: set[i
         try:
             async with asyncio.timeout(timeout):
                 thread_id = str(uuid4())
-                response, _, trace_id, _pending = await run_agent(
+                response, _, trace_id, _pending, _calls = await run_agent(
                     user_id="eval_user",
                     message=question_text,
                     thread_id=thread_id,

@@ -36,15 +36,25 @@ export interface PendingTransaction {
   source: string | null
 }
 
+export interface ToolCall {
+  name: string
+  arguments: Record<string, unknown>
+  result_preview: string
+  failed: boolean
+  sql: string | null
+}
+
 export interface QueryResponse {
   response: string
   thread_id: string
   pending_transactions: PendingTransaction[] | null
+  tool_calls: ToolCall[]
 }
 
 export interface ThreadMessage {
   role: 'user' | 'assistant'
   content: string
+  tool_calls: ToolCall[]
 }
 
 export interface ThreadHistory {

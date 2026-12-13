@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from demo.limits import new_usage_collector, record_usage
 from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
+from services.tool_trace import extract_tool_calls, last_turn
 from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope, scope_guard_mode
 from tools import (
     TOOL_DEFINITIONS,
@@ -234,20 +235,27 @@ def _thread_config(thread_id: str) -> dict:
 async def get_thread_history(thread_id: str) -> dict:
     """What the user saw in a thread: their messages and the assistant's final text replies.
 
-    Tool messages and AI messages that only carry tool calls are skipped. A thread with
+    Tool messages and AI messages that only carry tool calls are not listed themselves; the
+    calls of each turn come back as tool_calls on that turn's final answer. A thread with
     no saved state yields no messages. If the thread is paused waiting for the user to
     confirm a transaction, those transactions come back as pending_transactions.
     """
     graph = await _get_graph()
     snapshot = await graph.aget_state(_thread_config(thread_id))
     messages = []
+    turn: list = []  # messages since the user's last message, to build the answer's tool calls
     for m in snapshot.values.get("messages", []):
         if isinstance(m, HumanMessage):
+            turn = []
             messages.append({"role": "user", "content": _message_text(m.content)})
         elif isinstance(m, AIMessage) and not m.tool_calls:
             text = _message_text(m.content)
             if text:
-                messages.append({"role": "assistant", "content": text})
+                messages.append(
+                    {"role": "assistant", "content": text, "tool_calls": extract_tool_calls(turn)}
+                )
+        else:
+            turn.append(m)
     return {"messages": messages, "pending_transactions": _pending_from_snapshot(snapshot)}
 
 
@@ -299,7 +307,7 @@ async def _run_graph(
     graph_input,
     trace_name: str,
     trace_input: dict,
-) -> tuple[str, str, str, list[dict] | None]:
+) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     graph = await _get_graph()
 
     with _langfuse.start_as_current_observation(
@@ -338,6 +346,10 @@ async def _run_graph(
             response_text = last.content if isinstance(last, AIMessage) else _FALLBACK
             response_text = response_text or _FALLBACK
 
+        # The panel shows this turn's calls with their results; while paused for confirmation
+        # nothing has run yet, so the list comes with the answer after the user decides
+        tool_calls = [] if pending else extract_tool_calls(last_turn(messages))
+
         tool_calls_made = [
             m.tool_calls[0]["name"]
             for m in messages
@@ -349,7 +361,7 @@ async def _run_graph(
         )
 
     _langfuse.flush()
-    return response_text, thread_id, captured_trace_id, pending
+    return response_text, thread_id, captured_trace_id, pending, tool_calls
 
 
 async def _require_pending(thread_id: str, expected: bool) -> None:
@@ -371,8 +383,8 @@ async def run_agent(
     user_id: str,
     message: str,
     thread_id: str,
-) -> tuple[str, str, str, list[dict] | None]:
-    """Returns (response_text, thread_id, trace_id, pending_transactions)."""
+) -> tuple[str, str, str, list[dict] | None, list[dict]]:
+    """Returns (response_text, thread_id, trace_id, pending_transactions, tool_calls)."""
     await _require_pending(thread_id, expected=False)
     return await _run_graph(
         user_id,
@@ -387,7 +399,7 @@ async def resume_agent(
     user_id: str,
     thread_id: str,
     approved: bool,
-) -> tuple[str, str, str, list[dict] | None]:
+) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     """Resume a thread paused at the add_transaction confirmation."""
     await _require_pending(thread_id, expected=True)
     return await _run_graph(

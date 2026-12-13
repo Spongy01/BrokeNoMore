@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 
@@ -128,10 +128,20 @@ class PendingTransaction(BaseModel):
     source: str | None = None
 
 
+class ToolCallInfo(BaseModel):
+    """One tool call the agent made for an answer, as shown in the chat's tool panel."""
+    name: str
+    arguments: dict[str, Any]
+    result_preview: str
+    failed: bool
+    sql: str | None = None
+
+
 class QueryResponse(BaseModel):
     response: str
     thread_id: str
     pending_transactions: list[PendingTransaction] | None = None
+    tool_calls: list[ToolCallInfo] = []
 
 
 class DemoUsageResponse(BaseModel):
@@ -150,6 +160,7 @@ class ResumeRequest(BaseModel):
 class ThreadMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
+    tool_calls: list[ToolCallInfo] = []
 
 
 class ThreadHistoryResponse(BaseModel):
