@@ -54,16 +54,31 @@ export async function apiGet<T>(path: string): Promise<T> {
   return res.json()
 }
 
+// The browser's IANA time zone, e.g. "America/New_York". The agent uses it to work out the
+// user's own "today"; undefined if the browser can't say, and the server then uses its date.
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Chat requests carry the time zone: /query, and /query/{thread}/resume (where add_transaction
+// is confirmed and saved)
+const CHAT_PATH = /^\/query(\/[^/]+\/resume)?$/
+
 export async function apiPost<T>(
   path: string,
   body: object,
   options?: { signal?: AbortSignal }
 ): Promise<T> {
+  const payload = CHAT_PATH.test(path) ? { timezone: browserTimeZone(), ...body } : body
   const res = await request(path, {
     signal: options?.signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) throw new ApiError(demoErrorMessage(await parseError(res), res.status), res.status)

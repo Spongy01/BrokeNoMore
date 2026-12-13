@@ -35,6 +35,7 @@ async def query(
         user_id=user_id,
         message=data.message,
         thread_id=thread_id,
+        timezone=data.timezone,
     )
 
     # Persist new thread → owner mapping (no-op if already registered)
@@ -68,6 +69,7 @@ async def resume(
         user_id=current_user.id,
         thread_id=thread_id,
         approved=data.approved,
+        timezone=data.timezone,
     )
     return QueryResponse(
         response=text, thread_id=thread_id, pending_transactions=pending, tool_calls=tool_calls

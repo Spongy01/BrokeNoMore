@@ -23,6 +23,7 @@ from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
 from services.tool_trace import extract_tool_calls, last_turn
 from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope, scope_guard_mode
+from services.user_today import user_today
 from tools import (
     TOOL_DEFINITIONS,
     add_transaction,
@@ -61,9 +62,15 @@ SYSTEM_PROMPT = (
 )
 
 
-def _system_prompt() -> str:
-    """The static prompt plus today's date, so 'today' and 'yesterday' can be resolved."""
-    return f"{SYSTEM_PROMPT} Today's date is {date.today().isoformat()}."
+def _system_prompt(today: date | None = None) -> str:
+    """The static prompt plus today's date, so 'today' and 'yesterday' can be resolved.
+    `today` is the user's own date for this request; without it, the server's date."""
+    return f"{SYSTEM_PROMPT} Today's date is {(today or date.today()).isoformat()}."
+
+
+def _today_from_config(config: RunnableConfig) -> date | None:
+    value = (config.get("configurable") or {}).get("today")
+    return date.fromisoformat(value) if value else None
 
 
 TOOL_REGISTRY = {
@@ -105,7 +112,7 @@ async def _guard(state: MessagesState, config: RunnableConfig) -> Command[Litera
 
 
 async def _call_model(state: MessagesState, config: RunnableConfig) -> dict:
-    model = _model.model_copy(update={"system_prompt": _system_prompt()})
+    model = _model.model_copy(update={"system_prompt": _system_prompt(_today_from_config(config))})
     response = await model.ainvoke(state["messages"], config=config)
     return {"messages": [response]}
 
@@ -286,7 +293,7 @@ async def _answer_at_step_limit(graph, thread_id: str, config: dict) -> list:
         ]
 
     system = (
-        _system_prompt()
+        _system_prompt(_today_from_config(config))
         + " You have run out of steps. Do not call any more tools: answer now using only the "
         "tool results already in this conversation."
     )
@@ -307,6 +314,7 @@ async def _run_graph(
     graph_input,
     trace_name: str,
     trace_input: dict,
+    timezone: str | None = None,
 ) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     graph = await _get_graph()
 
@@ -320,7 +328,12 @@ async def _run_graph(
             trace_context=TraceContext(trace_id=trace.trace_id, parent_span_id=trace.id),
         )
         config = {
-            "configurable": {"thread_id": thread_id, "user_id": user_id},
+            # "today" is worked out once here, from the user's zone, and read by every node
+            "configurable": {
+                "thread_id": thread_id,
+                "user_id": user_id,
+                "today": user_today(timezone).isoformat(),
+            },
             "recursion_limit": 10,
             "callbacks": [langfuse_handler],
         }
@@ -383,6 +396,7 @@ async def run_agent(
     user_id: str,
     message: str,
     thread_id: str,
+    timezone: str | None = None,
 ) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     """Returns (response_text, thread_id, trace_id, pending_transactions, tool_calls)."""
     await _require_pending(thread_id, expected=False)
@@ -392,6 +406,7 @@ async def run_agent(
         {"messages": [HumanMessage(content=message)]},
         "run_agent",
         {"user_id": user_id, "message": message, "thread_id": thread_id},
+        timezone,
     )
 
 
@@ -399,6 +414,7 @@ async def resume_agent(
     user_id: str,
     thread_id: str,
     approved: bool,
+    timezone: str | None = None,
 ) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     """Resume a thread paused at the add_transaction confirmation."""
     await _require_pending(thread_id, expected=True)
@@ -408,4 +424,5 @@ async def resume_agent(
         Command(resume={"approved": approved}),
         "resume_agent",
         {"user_id": user_id, "approved": approved, "thread_id": thread_id},
+        timezone,
     )

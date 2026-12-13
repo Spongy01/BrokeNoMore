@@ -116,6 +116,9 @@ class CsvUploadResponse(BaseModel):
 class QueryRequest(BaseModel):
     message: str
     thread_id: str | None = None  # None starts a new conversation
+    # The user's IANA time zone, e.g. "America/New_York". Optional; a missing or invalid value
+    # falls back to the server date (checked in services/user_today.py, never a 422).
+    timezone: str | None = None
 
 
 class PendingTransaction(BaseModel):
@@ -155,6 +158,7 @@ class DemoUsageResponse(BaseModel):
 
 class ResumeRequest(BaseModel):
     approved: bool
+    timezone: str | None = None  # same as QueryRequest.timezone
 
 
 class ThreadMessage(BaseModel):
