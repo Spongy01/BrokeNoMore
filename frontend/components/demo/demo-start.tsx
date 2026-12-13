@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { ApiError, apiPost } from '@/lib/api'
+import { ApiError, MESSAGES, apiPost } from '@/lib/api'
 import type { LoginResponse } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { TOKEN_KEY, appStorage, demoTokenValid } from '@/components/demo/demo-mode'
@@ -35,9 +35,9 @@ export default function DemoStart() {
       router.push('/dashboard')
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message) // the backend's own text, e.g. the per-IP start limit
+        setError(err.message) // already friendly: no connection, a server error, or a limit such as the per-IP start limit
       } else {
-        setError("Couldn't reach the demo server. It may still be waking up, so please try again.")
+        setError(MESSAGES.network)
       }
       setLoading(false)
     } finally {

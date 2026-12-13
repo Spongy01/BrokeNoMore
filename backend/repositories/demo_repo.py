@@ -50,6 +50,16 @@ class DemoRepository:
         await session.commit()
         return result.rowcount == 1
 
+    async def decrement(self, session: AsyncSession, user_id: str, counter: str) -> None:
+        """Take 1 off a counter, never below 0."""
+        column = _COUNTERS[counter]
+        await session.execute(
+            update(DemoUsage)
+            .where(DemoUsage.user_id == user_id, column > 0)
+            .values({counter: column - 1})
+        )
+        await session.commit()
+
     async def add_user_tokens(self, session: AsyncSession, user_id: str, tokens: int) -> bool:
         """Returns False if user_id is not a demo user (nothing is recorded)."""
         result = await session.execute(

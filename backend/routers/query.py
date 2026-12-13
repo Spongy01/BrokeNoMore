@@ -1,11 +1,11 @@
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from database import get_db
-from demo.limits import check_query_allowed, check_resume_allowed
+from demo.limits import check_query_allowed, check_resume_allowed, refund_question
 from models import User
 from schemas import QueryRequest, QueryResponse, ResumeRequest, ThreadHistoryResponse
 from services.agent_service import get_thread_history, resume_agent, run_agent
@@ -31,12 +31,20 @@ async def query(
         thread_id = str(uuid4())
 
     await check_query_allowed(user_id, data.message)
-    text, thread_id, _, pending, tool_calls = await run_agent(
-        user_id=user_id,
-        message=data.message,
-        thread_id=thread_id,
-        timezone=data.timezone,
-    )
+    try:
+        text, thread_id, _, pending, tool_calls = await run_agent(
+            user_id=user_id,
+            message=data.message,
+            thread_id=thread_id,
+            timezone=data.timezone,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        # A Gemini or server failure is not the visitor's fault: it must not use up a demo question.
+        # (The error itself is turned into a friendly JSON response by errors.py.)
+        await refund_question(user_id)
+        raise
 
     # Persist new thread → owner mapping (no-op if already registered)
     await _thread_service.register(session, thread_id, user_id)

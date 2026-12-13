@@ -6,8 +6,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from database import init_db
+from errors import ErrorShieldMiddleware, http_exception_handler
 from demo.cleanup import start_cleanup_task, stop_cleanup_task
 from demo.guards import check_jwt_secret, demo_mode_enabled
 from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
@@ -36,6 +38,10 @@ def allowed_origins() -> list[str]:
     return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()] or ["http://localhost:3000"]
 
 
+# Every error is JSON with a code. The shield is added first, so it sits inside CORS (the last
+# middleware added is the outermost): even a crash gets CORS headers. See errors.py.
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_middleware(ErrorShieldMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins(),

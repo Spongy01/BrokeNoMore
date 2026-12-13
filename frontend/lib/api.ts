@@ -5,12 +5,29 @@ import { appStorage, demoErrorMessage } from '@/components/demo/demo-mode'
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const BASE_URL = API_URL
 
+// The messages people see when a request fails. Raw text such as "Failed to fetch" or
+// "Not Found", and status codes, never reach the screen.
+export const MESSAGES = {
+  network: "Can't reach the server right now. It may be waking up, so try again in a minute.",
+  server: 'Something went wrong on our side. Please try again.',
+  busy: 'The AI is busy right now. Try again in a few seconds.',
+}
+
 export class ApiError extends Error {
-  status: number
-  constructor(message: string, status: number) {
+  status: number // 0 when the server could not be reached
+  code?: string // the backend's stable error code, e.g. "question_limit"
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
+}
+
+/** True for failures worth a "Try again": no connection, a server or AI error, or a busy AI.
+ *  Demo limits and bad requests are not. */
+export function isRetryable(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true
+  return err.status === 0 || err.status >= 500 || err.code === 'rate_limited'
 }
 
 function getToken(): string | null {
@@ -27,30 +44,51 @@ function clearAuthAndRedirect(): never {
   throw new Error('Unauthorized')
 }
 
-async function parseError(res: Response): Promise<string> {
+// The backend answers errors as {"detail": "...", "code": "..."}. Its own wording is kept for
+// expected errors (demo limits, bad input); anything that looks internal or raw gets a fixed message.
+async function toApiError(res: Response): Promise<ApiError> {
+  let detail: unknown
+  let code: string | undefined
   try {
     const body = await res.json()
-    if (Array.isArray(body.detail)) {
-      return body.detail[0]?.msg ?? 'Validation error'
-    }
-    return body.detail ?? 'Request failed'
+    detail = body.detail
+    code = typeof body.code === 'string' ? body.code : undefined
   } catch {
-    return 'Request failed'
+    // not JSON: handled below
   }
+  let message: string
+  if (code === 'rate_limited') {
+    message = MESSAGES.busy
+  } else if (res.status >= 500 || ['server_error', 'model_unavailable', 'timeout'].includes(code ?? '')) {
+    message = MESSAGES.server
+  } else if (Array.isArray(detail)) {
+    message = typeof detail[0]?.msg === 'string' ? detail[0].msg : MESSAGES.server
+  } else if (typeof detail !== 'string' || ['Not Found', 'Method Not Allowed'].includes(detail)) {
+    message = MESSAGES.server
+  } else {
+    message = detail
+  }
+  return new ApiError(demoErrorMessage(message, res.status), res.status, code)
 }
 
 async function request(path: string, options: RequestInit): Promise<Response> {
   const token = getToken()
   const headers = new Headers(options.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers })
+  let res: Response
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { ...options, headers })
+  } catch {
+    // Offline, server down, blocked, or timed out: the browser's own text ("Failed to fetch") is not shown
+    throw new ApiError(MESSAGES.network, 0, 'network')
+  }
   if (res.status === 401) clearAuthAndRedirect()
   return res
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await request(path, {})
-  if (!res.ok) throw new ApiError(demoErrorMessage(await parseError(res), res.status), res.status)
+  if (!res.ok) throw await toApiError(res)
   return res.json()
 }
 
@@ -81,12 +119,12 @@ export async function apiPost<T>(
     body: JSON.stringify(payload),
   })
   if (res.status === 204) return undefined as T
-  if (!res.ok) throw new ApiError(demoErrorMessage(await parseError(res), res.status), res.status)
+  if (!res.ok) throw await toApiError(res)
   return res.json()
 }
 
 export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
   const res = await request(path, { method: 'POST', body: form })
-  if (!res.ok) throw new Error(await parseError(res))
+  if (!res.ok) throw await toApiError(res)
   return res.json()
 }

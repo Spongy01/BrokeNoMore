@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ApiError, apiGet, apiPost } from '@/lib/api'
+import { ApiError, MESSAGES, apiGet, apiPost, isRetryable } from '@/lib/api'
 import { THREAD_ID_KEY } from '@/lib/chat-storage'
 import dynamic from 'next/dynamic'
 import { useDemoAsk } from '@/components/demo/demo-ask'
@@ -20,6 +20,8 @@ interface Message {
   role: 'user' | 'assistant' | 'error'
   content: string
   toolCalls?: ToolCall[]
+  // On a failed reply that is worth retrying: what "Try again" sends or resolves again
+  retry?: { text: string } | { approved: boolean }
 }
 
 // Written out so the bundler drops the demo code from builds without the flag
@@ -120,7 +122,8 @@ export default function ChatPage() {
         ...prev,
         {
           role: 'error',
-          content: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+          content: err instanceof ApiError ? err.message : MESSAGES.server,
+          retry: isRetryable(err) ? { text } : undefined,
         },
       ])
     } finally {
@@ -163,12 +166,29 @@ export default function ChatPage() {
         ...prev,
         {
           role: 'error',
-          content: err instanceof Error ? err.message : 'Something went wrong. Please try again.',
+          content: err instanceof ApiError ? err.message : MESSAGES.server,
+          retry: isRetryable(err) && !(err instanceof ApiError && err.status === 409) ? { approved } : undefined,
         },
       ])
     } finally {
       setResolving(false)
       refreshDemoUsage(queryClient)
+    }
+  }
+
+  // "Try again" on a failed reply: the failed question stays in the chat, and the same one is sent again
+  function retryFailed(index: number) {
+    const failed = messages[index]
+    if (!failed?.retry || loading || resolving) return
+    const retry = failed.retry
+    if ('text' in retry) {
+      // drop the error and the question above it; sending adds the question back at the end
+      const drop = messages[index - 1]?.role === 'user' ? [index - 1, index] : [index]
+      setMessages(prev => prev.filter((_, j) => !drop.includes(j)))
+      sendMessage(retry.text)
+    } else {
+      setMessages(prev => prev.filter((_, j) => j !== index))
+      resolvePending(retry.approved)
     }
   }
 
@@ -223,6 +243,17 @@ export default function ChatPage() {
               >
                 {msg.role === 'assistant' ? <MarkdownMessage content={msg.content} /> : msg.content}
               </div>
+              {msg.role === 'error' && msg.retry && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => retryFailed(i)}
+                  disabled={loading || resolving}
+                  className="h-7 border-red-200 text-red-700 hover:bg-red-50"
+                >
+                  Try again
+                </Button>
+              )}
               {msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0 && (
                 <ToolCallsPanel calls={msg.toolCalls} />
               )}

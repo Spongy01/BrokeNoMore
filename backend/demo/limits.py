@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException, Request, status
+from errors import ApiError
+from fastapi import Request, status
 from langchain_core.callbacks import BaseCallbackHandler
 
 import database
@@ -53,19 +54,21 @@ def today_key() -> str:
     return datetime.now(_DAY_TIMEZONE).date().isoformat()
 
 
-def _too_many(message: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=message)
+def _too_many(message: str, code: str) -> ApiError:
+    return ApiError(status.HTTP_429_TOO_MANY_REQUESTS, message, code)
 
 
 async def _check_token_budgets(session, usage, limits: Limits) -> None:
     if await _repo.get_daily_tokens(session, today_key()) >= limits.daily_token_budget:
         raise _too_many(
             "The demo's daily budget has been used up. Please try again tomorrow, "
-            "or clone the repo to run the full app yourself."
+            "or clone the repo to run the full app yourself.",
+            "daily_budget",
         )
     if usage.tokens_used >= limits.max_tokens_per_user:
         raise _too_many(
-            f"You've used your {limits.max_tokens_per_user:,} demo tokens. {_CLONE_HINT}"
+            f"You've used your {limits.max_tokens_per_user:,} demo tokens. {_CLONE_HINT}",
+            "token_limit",
         )
 
 
@@ -79,13 +82,25 @@ async def check_query_allowed(user_id: str, message: str) -> None:
             return
         limits = get_limits()
         if len(message) > limits.max_message_chars:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Demo messages are limited to {limits.max_message_chars:,} characters.",
+            raise ApiError(
+                status.HTTP_400_BAD_REQUEST,
+                f"Demo messages are limited to {limits.max_message_chars:,} characters.",
+                "message_too_long",
             )
         await _check_token_budgets(session, usage, limits)
         if not await _repo.try_increment(session, user_id, "questions_used", limits.max_questions):
-            raise _too_many(f"You've used all {limits.max_questions} demo questions. {_CLONE_HINT}")
+            raise _too_many(
+                f"You've used all {limits.max_questions} demo questions. {_CLONE_HINT}",
+                "question_limit",
+            )
+
+
+async def refund_question(user_id: str) -> None:
+    """Give back the question check_query_allowed counted, because the run failed on our side."""
+    if not demo_mode_enabled():
+        return
+    async with database.async_session_maker() as session:
+        await _repo.decrement(session, user_id, "questions_used")
 
 
 async def check_resume_allowed(user_id: str) -> None:
@@ -107,15 +122,17 @@ async def check_transaction_allowed(user_id: str, amount) -> None:
             return
         limits = get_limits()
         if amount > limits.max_transaction_amount:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Demo transactions are limited to ${limits.max_transaction_amount:,}.",
+            raise ApiError(
+                status.HTTP_400_BAD_REQUEST,
+                f"Demo transactions are limited to ${limits.max_transaction_amount:,}.",
+                "transaction_amount_limit",
             )
         if not await _repo.try_increment(
             session, user_id, "transactions_added", limits.max_transactions
         ):
             raise _too_many(
-                f"You've added all {limits.max_transactions} demo transactions. {_CLONE_HINT}"
+                f"You've added all {limits.max_transactions} demo transactions. {_CLONE_HINT}",
+                "transaction_limit",
             )
 
 
@@ -137,7 +154,10 @@ async def check_start_allowed(request: Request) -> None:
         await _repo.delete_starts_before(session, now - timedelta(hours=1))
         limit = get_limits().starts_per_ip_per_hour
         if await _repo.count_recent_starts(session, ip, now - timedelta(hours=1)) >= limit:
-            raise _too_many("Too many demo sessions from your network. Please try again in an hour.")
+            raise _too_many(
+                "Too many demo sessions from your network. Please try again in an hour.",
+                "demo_start_limit",
+            )
         await _repo.add_start(session, ip, now)
 
 
