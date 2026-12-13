@@ -5,7 +5,7 @@ from auth import get_current_user
 from database import get_db
 from demo.limits import check_start_allowed
 from models import User
-from schemas import DemoUsageResponse, TokenResponse
+from schemas import DemoStartRequest, DemoUsageResponse, TokenResponse
 from services.demo_service import DemoService
 
 router = APIRouter(prefix="/demo", tags=["demo"])
@@ -13,9 +13,13 @@ _service = DemoService()
 
 
 @router.post("/start", response_model=TokenResponse)
-async def start_demo(request: Request, session: AsyncSession = Depends(get_db)):
+async def start_demo(
+    request: Request,
+    data: DemoStartRequest | None = None,  # a body is optional, so older clients still work
+    session: AsyncSession = Depends(get_db),
+):
     await check_start_allowed(request)
-    token = await _service.start(session)
+    token = await _service.start(session, data.timezone if data else None)
     return TokenResponse(access_token=token)
 
 

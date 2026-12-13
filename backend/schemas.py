@@ -147,6 +147,13 @@ class QueryResponse(BaseModel):
     tool_calls: list[ToolCallInfo] = []
 
 
+class DemoStartRequest(BaseModel):
+    """Optional body of POST /demo/start."""
+    # The visitor's IANA time zone; the sample data ends on their today. A missing or invalid
+    # value falls back to the server date (checked in services/user_today.py, never a 422).
+    timezone: str | None = None
+
+
 class DemoUsageResponse(BaseModel):
     questions_used: int
     questions_left: int

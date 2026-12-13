@@ -64,9 +64,9 @@ function browserTimeZone(): string | undefined {
   }
 }
 
-// Chat requests carry the time zone: /query, and /query/{thread}/resume (where add_transaction
-// is confirmed and saved)
-const CHAT_PATH = /^\/query(\/[^/]+\/resume)?$/
+// These requests carry the time zone: /query, /query/{thread}/resume (where add_transaction is
+// confirmed and saved), and /demo/start (the sample data ends on the visitor's today)
+const CHAT_PATH = /^\/(query(\/[^/]+\/resume)?|demo\/start)$/
 
 export async function apiPost<T>(
   path: string,
