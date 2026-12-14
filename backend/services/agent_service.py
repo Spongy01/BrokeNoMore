@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from demo.limits import new_usage_collector, record_usage
 from llm.gemini_chat_model import GeminiChatModel
 from schemas import TransactionInput
+from services.context_trim import messages_for_model
 from services.tool_trace import extract_tool_calls, last_turn
 from services.scope_guard import REFUSAL_REPLY, SCOPE_RULE, check_scope, scope_guard_mode
 from services.user_today import user_today
@@ -123,7 +124,8 @@ async def _call_model(state: MessagesState, config: RunnableConfig) -> dict:
     model = _model.model_copy(
         update={"system_prompt": _system_prompt(_today_from_config(config)), "tool_definitions": tools}
     )
-    response = await model.ainvoke(state["messages"], config=config)
+    # The saved thread is untouched; only what this call sends is trimmed (services/context_trim.py)
+    response = await model.ainvoke(messages_for_model(state["messages"]), config=config)
     return {"messages": [response]}
 
 
@@ -308,7 +310,9 @@ async def _answer_at_step_limit(graph, thread_id: str, config: dict) -> list:
         "tool results already in this conversation."
     )
     model = _model.model_copy(update={"system_prompt": system, "allow_tool_calls": False})
-    final = await model.ainvoke(messages + closing, config={"callbacks": config["callbacks"]})
+    final = await model.ainvoke(
+        messages_for_model(messages + closing), config={"callbacks": config["callbacks"]}
+    )
     if not _message_text(final.content):
         return []
 

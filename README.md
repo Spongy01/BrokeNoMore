@@ -101,9 +101,15 @@ Each question is scored independently: the agent must call the right tool *and* 
 
 ---
 
+## Trimmed context
+
+A long chat is mostly old tool results, which the model rarely needs again. On each agent model call it is sent the last `AGENT_FULL_TURNS` user turns exactly as saved (default 3, tool calls and results included, so a follow-up can reuse the numbers it just fetched), only the question and final answer of older turns, and at most `AGENT_MAX_TURNS` turns in all (default 6). A turn starts at a user message. Dropped tool calls go together with their results, and the saved chat, the history endpoint and the add_transaction confirmation are not affected. `AGENT_TRIM_HISTORY=false` sends the whole thread. The scope guard reads the same turn window as plain text. `python -m eval.token_benchmark` measures the effect (see the comments at the top of that file).
+
+---
+
 ## Scope guard
 
-The assistant only answers questions about the user's transactions and spending, plus general personal finance (budgeting, saving, debt, investing, taxes, banking). A guard step runs before the agent on every new message. If the message is out of scope, the run ends with a fixed reply ("I can only help with your transactions and personal finance questions, like budgeting, saving or investing.") and the agent never runs. Recent messages are passed along as context, so follow-ups like "yes, add it" are not refused. Confirming a pending transaction skips the guard. If the guard call fails or times out, the message goes through (the scope line in the system prompt is the backstop), and the failure is logged. The guard runs for everyone, not only in demo mode, and its tokens count toward the demo limits.
+The assistant only answers questions about the user's transactions and spending, plus general personal finance (budgeting, saving, debt, investing, taxes, banking). A guard step runs before the agent on every new message. If the message is out of scope, the run ends with a fixed reply ("I can only help with your transactions and personal finance questions, like budgeting, saving or investing.") and the agent never runs. The guard reads the newest message plus the same recent turns the agent gets (see [Trimmed context](#trimmed-context)), as text only: each turn's question and final answer, with no tool calls or results and each answer cut to 500 characters. That way follow-ups like "How does that compare to the month before?" are not refused; it refuses only requests that are clearly not about personal finance. Confirming a pending transaction skips the guard. If the guard call fails or times out, the message goes through (the scope line in the system prompt is the backstop), and the failure is logged. The guard runs for everyone, not only in demo mode, and its tokens count toward the demo limits.
 
 `SCOPE_GUARD` in `backend/.env` picks how the check is made:
 
@@ -175,7 +181,7 @@ Langfuse keys and SMTP settings are optional; see the comments in `backend/.env.
 
 `ALLOWED_ORIGINS` is a comma-separated list of browser origins allowed to call the API (CORS). It defaults to `http://localhost:3000`, so local use needs nothing; on a host, set it to the frontend's URL.
 
-`DEMO_MODE` is for the hosted demo (it enables `POST /demo/start`) and should stay `false` for normal use. `SCOPE_GUARD` (`decision`, `llm` or `off`) controls the finance-only guard; see [Scope guard](#scope-guard).
+`DEMO_MODE` is for the hosted demo (it enables `POST /demo/start`) and should stay `false` for normal use. `SCOPE_GUARD` (`decision`, `llm` or `off`) controls the finance-only guard; see [Scope guard](#scope-guard). `AGENT_TRIM_HISTORY`, `AGENT_FULL_TURNS` and `AGENT_MAX_TURNS` set how much of an older chat the model is sent on each call; see [Trimmed context](#trimmed-context).
 
 ### Hosted demo
 

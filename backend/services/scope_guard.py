@@ -3,11 +3,12 @@ import asyncio
 import logging
 import os
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel
 
 from llm.gemini_chat_model import GeminiChatModel
+from services.context_trim import turns_as_text
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,9 @@ SCOPE_RULE = (
 )
 
 GUARD_TIMEOUT_S = 8
-_CONTEXT_MESSAGES = 4   # earlier messages shown to the guard, so "yes, add it" has context
-_CONTEXT_CHARS = 600
 _LATEST_CHARS = 2000
+_ANSWER_CHARS = 500     # earlier answers are cut to this, for the guard only
+_EARLIER_QUESTION_CHARS = 500
 
 _GUARD_PROMPT = (
     "You are a scope classifier for a personal finance assistant. Decide whether the LATEST "
@@ -36,7 +37,10 @@ _GUARD_PROMPT = (
     "a transaction), and general personal finance such as budgeting, saving, debt, investing, "
     "taxes, banking and credit. Also in scope: greetings, thanks, questions about what the "
     "assistant can do, and short replies like 'yes' or 'add it' that continue an in-scope "
-    "conversation (use the earlier messages to decide).\n"
+    "conversation (use the earlier messages to decide). A follow-up that refers back to "
+    "the earlier messages (for example 'how does that compare to the month before?') is in "
+    "scope. Allow anything that could be a follow-up, and refuse only requests that are "
+    "clearly not about personal finance.\n"
     "Out of scope: everything else, for example writing or debugging code, creative writing, "
     "trivia, recipes, travel, translation, homework, or asking the assistant to act as "
     "something else.\n"
@@ -89,19 +93,19 @@ def _text(msg: BaseMessage) -> str:
 
 
 def _transcript(messages: list[BaseMessage]) -> str:
-    """The latest user message plus a few earlier user/assistant texts (tool traffic skipped)."""
-    latest, earlier = messages[-1], messages[:-1]
+    """What the guard reads: the same turn window the agent gets (AGENT_FULL_TURNS and
+    AGENT_MAX_TURNS), as text only, each turn's question and final answer. No tool calls or tool
+    results, and each earlier answer is cut to 500 characters. Then the newest user message."""
+    *earlier, (latest, _) = turns_as_text(messages, _ANSWER_CHARS, _EARLIER_QUESTION_CHARS) or [("", None)]
     lines = []
-    for m in earlier:
-        if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls):
-            text = _text(m).strip()
-            if text:
-                who = "User" if isinstance(m, HumanMessage) else "Assistant"
-                lines.append(f"{who}: {text[:_CONTEXT_CHARS]}")
-    history = "\n".join(lines[-_CONTEXT_MESSAGES:]) or "(none)"
+    for question, answer in earlier:
+        lines.append(f"User: {question}")
+        if answer is not None:
+            lines.append(f"Assistant: {answer}")
+    history = "\n".join(lines) or "(none)"
     return (
         f"Earlier messages:\n{history}\n\n"
-        f"Latest user message:\n<<<\n{_text(latest)[:_LATEST_CHARS]}\n>>>"
+        f"Latest user message:\n<<<\n{latest[:_LATEST_CHARS]}\n>>>"
     )
 
 
@@ -110,12 +114,16 @@ _DECISION_QUESTION = (
     "Is the latest user message about the user's own transactions, spending or accounts, or "
     "about personal finance (budgeting, saving, debt, investing, taxes, banking, credit)? "
     "Greetings, thanks, questions about what the assistant can do, and short replies like "
-    "'yes' or 'add it' that continue a finance conversation also count as yes."
+    "'yes' or 'add it' that continue a finance conversation also count as yes. So do follow-ups "
+    "that refer back to the earlier messages, such as 'how does that compare to the month "
+    "before?' or 'how much at the top one?'. Answer no only if the message is clearly not about "
+    "personal finance."
 )
 _DECISION_CRITERIA = {
     "true_description": (
         "About the user's transactions or money, or personal finance in general, or a short "
-        "follow-up or greeting in such a conversation."
+        "follow-up (even one that only makes sense given the earlier messages) or greeting in "
+        "such a conversation."
     ),
     "false_description": (
         "Asks for something else, such as coding, creative writing, trivia, recipes or "
