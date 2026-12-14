@@ -11,9 +11,11 @@ from langchain_core.callbacks import BaseCallbackHandler
 
 import database
 from demo.guards import demo_mode_enabled
+from repositories.demo_log_repo import DemoLogRepository
 from repositories.demo_repo import DemoRepository
 
 _repo = DemoRepository()
+_log_repo = DemoLogRepository()
 _DAY_TIMEZONE = ZoneInfo("America/New_York")
 _CLONE_HINT = "Clone the repo to keep going."
 
@@ -60,12 +62,14 @@ def _too_many(message: str, code: str) -> ApiError:
 
 async def _check_token_budgets(session, usage, limits: Limits) -> None:
     if await _repo.get_daily_tokens(session, today_key()) >= limits.daily_token_budget:
+        await _repo.note_limit(session, usage.user_id, "daily_budget")
         raise _too_many(
             "The demo's daily budget has been used up. Please try again tomorrow, "
             "or clone the repo to run the full app yourself.",
             "daily_budget",
         )
     if usage.tokens_used >= limits.max_tokens_per_user:
+        await _repo.note_limit(session, usage.user_id, "token_limit")
         raise _too_many(
             f"You've used your {limits.max_tokens_per_user:,} demo tokens. {_CLONE_HINT}",
             "token_limit",
@@ -89,6 +93,7 @@ async def check_query_allowed(user_id: str, message: str) -> None:
             )
         await _check_token_budgets(session, usage, limits)
         if not await _repo.try_increment(session, user_id, "questions_used", limits.max_questions):
+            await _repo.note_limit(session, user_id, "question_limit")
             raise _too_many(
                 f"You've used all {limits.max_questions} demo questions. {_CLONE_HINT}",
                 "question_limit",
@@ -154,6 +159,7 @@ async def check_start_allowed(request: Request) -> None:
         await _repo.delete_starts_before(session, now - timedelta(hours=1))
         limit = get_limits().starts_per_ip_per_hour
         if await _repo.count_recent_starts(session, ip, now - timedelta(hours=1)) >= limit:
+            await _log_repo.add_refused_start(session, ip, "demo_start_limit")
             raise _too_many(
                 "Too many demo sessions from your network. Please try again in an hour.",
                 "demo_start_limit",

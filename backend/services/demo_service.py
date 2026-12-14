@@ -19,13 +19,15 @@ _users = UserService()
 
 class DemoService:
 
-    async def start(self, session: AsyncSession, timezone: str | None = None) -> str:
+    async def start(
+        self, session: AsyncSession, timezone: str | None = None, ip: str = "unknown"
+    ) -> str:
         """Create a throwaway demo user with seeded data and return an access token for it.
         The sample data ends on the visitor's today (the server's date if the zone is unusable)."""
         # Random email, and a random password that is never shown to anyone
         email = f"demo-{secrets.token_hex(6)}@demo.local"
         user = await _users.register(session, email, secrets.token_urlsafe(32))
-        await _repo.record(session, user.id)
+        await _repo.record(session, user.id, ip)
         await seed_demo_data(session, user.id, user_today(timezone))
         return create_access_token(user.id, expires_in=DEMO_TOKEN_LIFETIME_SECONDS)
 

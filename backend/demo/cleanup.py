@@ -12,15 +12,18 @@ from datetime import date, datetime, timedelta, timezone
 import database
 from demo.guards import demo_mode_enabled
 from demo.limits import _int_env, today_key
+from repositories.demo_log_repo import DemoLogRepository
 from repositories.demo_repo import DemoRepository
 from services.agent_service import delete_thread_checkpoints
 
 # uvicorn configures this logger at INFO, so the one-line summary shows up in the server log
 logger = logging.getLogger("uvicorn.error")
 _repo = DemoRepository()
+_log_repo = DemoLogRepository()
 
 _START_LOG_KEEP = timedelta(hours=1)
 _DAILY_USAGE_KEEP_DAYS = 7
+USAGE_LOG_KEEP_DAYS = 30  # the demo usage log (models.DemoUsageLog) outlives the demo users
 
 
 def cleanup_interval_minutes() -> int:
@@ -37,7 +40,7 @@ def _utc_now() -> datetime:
 
 async def run_cleanup() -> dict[str, int]:
     """One pass. Returns what was deleted. Does nothing when DEMO_MODE is off."""
-    totals = {"users": 0, "transactions": 0, "threads": 0, "starts": 0, "daily_rows": 0, "failed": 0}
+    totals = {"users": 0, "transactions": 0, "threads": 0, "starts": 0, "daily_rows": 0, "log_rows": 0, "failed": 0}
     if not demo_mode_enabled():
         return totals
 
@@ -63,6 +66,7 @@ async def run_cleanup() -> dict[str, int]:
         totals["starts"] = await _repo.delete_starts_before(session, now - _START_LOG_KEEP)
         cutoff_day = date.fromisoformat(today_key()) - timedelta(days=_DAILY_USAGE_KEEP_DAYS)
         totals["daily_rows"] = await _repo.delete_daily_usage_before(session, cutoff_day.isoformat())
+        totals["log_rows"] = await _log_repo.delete_before(session, now - timedelta(days=USAGE_LOG_KEEP_DAYS))
     return totals
 
 
@@ -71,8 +75,8 @@ async def _run_and_log() -> None:
         t = await run_cleanup()
         logger.info(
             "Demo cleanup: removed %d users (%d transactions, %d threads), %d start rows, "
-            "%d daily-usage rows; %d users failed",
-            t["users"], t["transactions"], t["threads"], t["starts"], t["daily_rows"], t["failed"],
+            "%d daily-usage rows, %d old usage-log rows; %d users failed",
+            t["users"], t["transactions"], t["threads"], t["starts"], t["daily_rows"], t["log_rows"], t["failed"],
         )
     except Exception:
         logger.exception("Demo cleanup run failed; the app keeps running")

@@ -225,7 +225,18 @@ Old demo visitors are removed by a background job that runs once at startup and 
 | `DEMO_USER_TTL_HOURS` | 6 | A demo user is removed this long after they started (the same as the token lifetime) |
 | `DEMO_CLEANUP_INTERVAL_MINUTES` | 30 | How often the job runs |
 
-It only ever selects users that have a demo session record and an `@demo.local` email, so a real account is never touched. For each expired user it deletes their saved chat state, chat thread records, transactions, usage record and the user itself. It also drops `/demo/start` records older than an hour and daily token totals older than 7 days, logs one summary line per run, and logs and skips any failure without stopping the app.
+It only ever selects users that have a demo session record and an `@demo.local` email, so a real account is never touched. For each expired user it deletes their saved chat state, chat thread records, transactions, usage record and the user itself. It also drops `/demo/start` records older than an hour, daily token totals older than 7 days and demo usage log rows older than 30 days (see below), logs one summary line per run, and logs and skips any failure without stopping the app.
+
+#### Checking demo usage
+
+Every demo session gets one row in a usage log that is kept for 30 days and is not deleted when the demo user expires: start time, IP address (as recorded for the per-IP limit), questions asked, tokens used, and the first limit the session hit (`question_limit`, `token_limit` or `daily_budget`). A `/demo/start` call that was refused by the per-IP limit is logged too, with `demo_start_limit`. To read it from the live server, set `ADMIN_TOKEN` (a long random string) in the server's environment and call:
+
+```bash
+curl -H "X-Admin-Token: $ADMIN_TOKEN" https://your-api.onrender.com/admin/demo-usage
+curl -H "X-Admin-Token: $ADMIN_TOKEN" "https://your-api.onrender.com/admin/demo-usage?date=2026-12-13"
+```
+
+The answer has the day's tokens used against `DEMO_DAILY_TOKEN_BUDGET` and what is left, when the budget next resets, the number of starts, refused starts and distinct IPs, every session, and one line per day for the last 7 days. A day here is a calendar day in America/New_York, and the budget resets at midnight there (05:00 UTC in winter, 04:00 UTC in summer). `?date=` takes `YYYY-MM-DD`. A wrong or missing token gets 401, and with `ADMIN_TOKEN` unset the endpoint answers 404 as if it did not exist.
 
 ### Run the backend
 
@@ -365,6 +376,7 @@ BrokeNoMore/
 │   │   ├── router.py              # POST /demo/start, GET /demo/usage (only when DEMO_MODE=true)
 │   │   ├── guards.py              # DEMO_MODE flag, blocks sign-up/login/CSV, JWT_SECRET check
 │   │   ├── limits.py              # Usage limits and token counting
+│   │   ├── cleanup.py             # Removes expired demo users and old log rows
 │   │   └── seed.py                # Generated sample transactions
 │   ├── llm/
 │   │   ├── base.py                # BaseLLMProvider ABC

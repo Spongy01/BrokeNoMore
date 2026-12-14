@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from database import get_db
-from demo.limits import check_start_allowed
+from demo.limits import check_start_allowed, client_ip
 from models import User
 from schemas import DemoStartRequest, DemoUsageResponse, TokenResponse
 from services.demo_service import DemoService
@@ -19,7 +19,7 @@ async def start_demo(
     session: AsyncSession = Depends(get_db),
 ):
     await check_start_allowed(request)
-    token = await _service.start(session, data.timezone if data else None)
+    token = await _service.start(session, data.timezone if data else None, client_ip(request))
     return TokenResponse(access_token=token)
 
 

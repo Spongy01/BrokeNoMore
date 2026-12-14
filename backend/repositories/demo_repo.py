@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,6 +9,7 @@ from models import (
     DemoSession,
     DemoStart,
     DemoUsage,
+    DemoUsageLog,
     PasswordResetToken,
     Transaction,
     User,
@@ -27,9 +28,35 @@ _COUNTERS = {
 
 class DemoRepository:
 
-    async def record(self, session: AsyncSession, user_id: str) -> None:
+    async def record(self, session: AsyncSession, user_id: str, ip: str = "unknown") -> None:
         session.add(DemoSession(user_id=user_id))
         session.add(DemoUsage(user_id=user_id))
+        # The long-lived usage log row; the two rows above are deleted when the user expires
+        session.add(
+            DemoUsageLog(
+                user_id=user_id,
+                started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                ip=ip,
+            )
+        )
+        await session.commit()
+
+    async def _log_add(self, session: AsyncSession, user_id: str, column: str, amount: int) -> None:
+        """Keep the usage log row in step with the counter (same transaction). Never below 0."""
+        field = getattr(DemoUsageLog, column)
+        await session.execute(
+            update(DemoUsageLog)
+            .where(DemoUsageLog.user_id == user_id)
+            .values({column: case((field + amount < 0, 0), else_=field + amount)})
+        )
+
+    async def note_limit(self, session: AsyncSession, user_id: str, code: str) -> None:
+        """Record the first limit this session hit (a later one does not replace it)."""
+        await session.execute(
+            update(DemoUsageLog)
+            .where(DemoUsageLog.user_id == user_id, DemoUsageLog.limit_hit.is_(None))
+            .values(limit_hit=code)
+        )
         await session.commit()
 
     async def get_usage(self, session: AsyncSession, user_id: str) -> DemoUsage | None:
@@ -47,6 +74,8 @@ class DemoRepository:
             .where(DemoUsage.user_id == user_id, column < limit)
             .values({counter: column + 1})
         )
+        if result.rowcount == 1 and counter == "questions_used":
+            await self._log_add(session, user_id, "questions", 1)
         await session.commit()
         return result.rowcount == 1
 
@@ -58,6 +87,8 @@ class DemoRepository:
             .where(DemoUsage.user_id == user_id, column > 0)
             .values({counter: column - 1})
         )
+        if counter == "questions_used":
+            await self._log_add(session, user_id, "questions", -1)
         await session.commit()
 
     async def add_user_tokens(self, session: AsyncSession, user_id: str, tokens: int) -> bool:
@@ -67,6 +98,8 @@ class DemoRepository:
             .where(DemoUsage.user_id == user_id)
             .values(tokens_used=DemoUsage.tokens_used + tokens)
         )
+        if result.rowcount == 1:
+            await self._log_add(session, user_id, "tokens", tokens)
         await session.commit()
         return result.rowcount == 1
 

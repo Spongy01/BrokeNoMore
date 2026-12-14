@@ -163,6 +163,46 @@ class DemoUsageResponse(BaseModel):
     max_tokens: int
 
 
+class AdminSessionRow(BaseModel):
+    started_at: datetime  # UTC
+    ip: str
+    questions: int
+    tokens: int
+    limit_hit: str | None  # question_limit, token_limit, daily_budget or demo_start_limit
+    refused: bool  # a /demo/start call that was turned away (no session was created)
+
+
+class AdminDailyBudget(BaseModel):
+    tokens_used: int
+    budget: int  # DEMO_DAILY_TOKEN_BUDGET
+    tokens_left: int
+    next_reset_at: datetime  # the next midnight in reset_timezone, with its UTC offset
+    reset_timezone: str
+    reset_note: str
+
+
+class AdminDayLine(BaseModel):
+    date: date
+    tokens_used: int
+    starts: int
+    refused_starts: int
+    distinct_ips: int
+    questions: int
+
+
+class AdminDemoUsageResponse(BaseModel):
+    date: date  # the day the numbers are for (a day in day_timezone)
+    day_timezone: str
+    daily_budget: AdminDailyBudget
+    starts: int
+    refused_starts: int
+    distinct_ips: int
+    sessions_total: int
+    sessions_truncated: bool
+    sessions: list[AdminSessionRow]
+    last_7_days: list[AdminDayLine]  # today and the 6 days before, newest first
+
+
 class ResumeRequest(BaseModel):
     approved: bool
     timezone: str | None = None  # same as QueryRequest.timezone

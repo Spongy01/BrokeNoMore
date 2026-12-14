@@ -65,6 +65,22 @@ class DemoStart(Base):
     created_at = Column(DateTime, nullable=False)
 
 
+class DemoUsageLog(Base):
+    """One row per demo session (or refused start), kept 30 days. Unlike the demo_usage and
+    demo_sessions rows it is NOT deleted when the demo user expires, so it has no foreign key.
+    started_at is naive UTC. A refused start has no user_id and refused=True."""
+    __tablename__ = "demo_usage_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(36), nullable=True, index=True)
+    started_at = Column(DateTime, nullable=False, index=True)
+    ip = Column(String(64), nullable=False)
+    questions = Column(Integer, nullable=False, default=0)
+    tokens = Column(Integer, nullable=False, default=0)
+    limit_hit = Column(String(32), nullable=True)  # question_limit, token_limit, daily_budget, demo_start_limit
+    refused = Column(Boolean, nullable=False, default=False)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
 

@@ -12,8 +12,8 @@ from database import init_db
 from errors import ErrorShieldMiddleware, http_exception_handler
 from demo.cleanup import start_cleanup_task, stop_cleanup_task
 from demo.guards import check_jwt_secret, demo_mode_enabled
-from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
-from routers import transactions, query
+from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, DemoUsageLog, PasswordResetToken, Transaction, User, UserThread  # noqa: F401 — register all tables
+from routers import admin, transactions, query
 from routers.auth import router as auth_router
 from services.agent_service import close_graph
 from services.warmup import start_warm_up, stop_warm_up
@@ -55,6 +55,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(transactions.router)
 app.include_router(query.router)
+app.include_router(admin.router)  # answers 404 unless ADMIN_TOKEN is set
 
 # DEMO_MODE is for the hosted demo only; with it off, /demo/start does not exist
 if demo_mode_enabled():
