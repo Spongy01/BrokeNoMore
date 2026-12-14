@@ -2,6 +2,8 @@
 
 **An AI agent that answers questions about your finances through natural conversation.**
 
+**Live demo:** [brokenomore-demo.vercel.app](https://brokenomore-demo.vercel.app)
+
 ![Python](https://img.shields.io/badge/Python-3.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agent-orange)
@@ -99,11 +101,28 @@ Routing is reported two ways:
 
 Each question is scored independently: the agent must call the right tool *and* include the expected values in its response. The metrics script (`eval/metrics.py`) reads a saved results file from `backend/eval/results/` and reports p50/p80/p95 latency, time per step (guard, `call_model`, `call_tools`, overhead), tokens per question, scores and failures. It does not call Langfuse.
 
+### Token use in long conversations
+
+Every model call resends the conversation, so old tool calls and tool results used to pile up as a chat grew. The agent now sees the last 3 turns in full and only the question and final answer for up to 3 turns before that (`AGENT_FULL_TURNS`, `AGENT_MAX_TURNS`). The saved chat history is unchanged. This was measured with `backend/eval/token_benchmark.py` on scripted conversations where each question builds on earlier answers, averaged over 3 runs. To run it from `backend/` (add `--long` for the 20-question chat):
+
+```bash
+python -m eval.token_benchmark --label trimmed --runs 3
+```
+
+| Metric (average of 3 runs) | No trimming | Trimmed (`AGENT_FULL_TURNS=3`) | Change |
+|---|---|---|---|
+| Input tokens, 7-question chat | 34,074 | 31,721 | -6.9% |
+| Input tokens, 20-question chat | 164,976 | 102,712 | -37.7% |
+| Largest single call, 20-question chat | 6,284 | 2,692 | -57.2% |
+| Accuracy checks passed, 20-question chat | 33/36 | 36/36 | |
+
+Short chats save little because most of each call is the fixed system prompt and tool list. Without trimming, Gemini cached about 29% of the long chat's input, and trimming changes the start of each call so that caching stops. The saving in cost is therefore smaller than the saving in tokens.
+
 ---
 
 ## Trimmed context
 
-A long chat is mostly old tool results, which the model rarely needs again. On each agent model call it is sent the last `AGENT_FULL_TURNS` user turns exactly as saved (default 3, tool calls and results included, so a follow-up can reuse the numbers it just fetched), only the question and final answer of older turns, and at most `AGENT_MAX_TURNS` turns in all (default 6). A turn starts at a user message. Dropped tool calls go together with their results, and the saved chat, the history endpoint and the add_transaction confirmation are not affected. `AGENT_TRIM_HISTORY=false` sends the whole thread. The scope guard reads the same turn window as plain text. `python -m eval.token_benchmark` measures the effect (see the comments at the top of that file).
+A long chat is mostly old tool results, which the model rarely needs again. On each agent model call it is sent the last `AGENT_FULL_TURNS` user turns exactly as saved (default 3, tool calls and results included, so a follow-up can reuse the numbers it just fetched), only the question and final answer of older turns, and at most `AGENT_MAX_TURNS` turns in all (default 6). A turn starts at a user message. Dropped tool calls go together with their results, and the saved chat, the history endpoint and the add_transaction confirmation are not affected. `AGENT_TRIM_HISTORY=false` sends the whole thread. The scope guard reads the same turn window as plain text. The effect is measured in [Token use in long conversations](#token-use-in-long-conversations).
 
 ---
 
@@ -357,6 +376,7 @@ BrokeNoMore/
 │   │   └── query.py               # POST /query, resume a pending confirmation, thread history
 │   ├── services/
 │   │   ├── agent_service.py       # LangGraph graph (guard, call_model, call_tools), Langfuse tracing
+│   │   ├── context_trim.py        # Trims what the agent and guard are sent each call (saved chat unchanged)
 │   │   ├── scope_guard.py         # Finance-only guard (decision / llm / off)
 │   │   ├── transaction_service.py # Business logic
 │   │   ├── csv_service.py         # Chase + Discover CSV parsers
@@ -373,6 +393,7 @@ BrokeNoMore/
 │       ├── fixtures.py            # Test DB seeding
 │       ├── runner.py              # Eval loop, Langfuse scoring, per-question timing and tokens
 │       ├── metrics.py             # Latency, token and score report from a results file
+│       ├── token_benchmark.py     # Multi-turn token benchmark (7 and 20 questions) with SQL answer checks
 │       └── results/               # Saved JSON results from past runs
 ├── frontend/
 │   ├── app/
