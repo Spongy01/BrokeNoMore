@@ -1,4 +1,6 @@
+import asyncio
 import json
+import logging
 import os
 from datetime import date
 from typing import Literal
@@ -90,6 +92,8 @@ _FALLBACK = (
     "I wasn't able to retrieve that information, please try rephrasing your question."
 )
 _PENDING_TEXT = "Please confirm or cancel before I save this."
+
+logger = logging.getLogger("brokenomore.agent")
 
 _model = GeminiChatModel(system_prompt=SYSTEM_PROMPT).bind_tools(TOOL_DEFINITIONS)
 _graph = None
@@ -314,6 +318,22 @@ async def _answer_at_step_limit(graph, thread_id: str, config: dict) -> list:
     return messages + closing + [final]
 
 
+async def _roll_back(graph, thread_id: str, before) -> None:
+    """Undo a failed run so the thread is exactly as it was before it: no duplicate question, no
+    tool call without a result, no half-finished turn. Done with the checkpoint history: the thread
+    is forked from the checkpoint taken before the run, and that fork becomes the latest state.
+    A thread that had no checkpoint before is deleted. A failure here is logged, never raised, so
+    it cannot hide the error that caused it."""
+    try:
+        configurable = before.config.get("configurable") or {}
+        if not configurable.get("checkpoint_id"):
+            await graph.checkpointer.adelete_thread(thread_id)
+        else:
+            await graph.aupdate_state(before.config, {"messages": []}, as_node="call_model")
+    except Exception:
+        logger.exception("Could not roll back thread %s after a failed run", thread_id)
+
+
 async def _run_graph(
     user_id: str,
     thread_id: str,
@@ -321,6 +341,7 @@ async def _run_graph(
     trace_name: str,
     trace_input: dict,
     timezone: str | None = None,
+    roll_back_on_failure: bool = False,
 ) -> tuple[str, str, str, list[dict] | None, list[dict]]:
     graph = await _get_graph()
 
@@ -350,6 +371,9 @@ async def _run_graph(
         usage = new_usage_collector()  # None unless DEMO_MODE is on
         if usage:
             config["callbacks"].append(usage)
+        # The thread as it is before this run, to go back to if the run fails (new questions only;
+        # a resume has already acted on the user's confirmation)
+        before = await graph.aget_state(_thread_config(thread_id)) if roll_back_on_failure else None
         try:
             try:
                 result = await graph.ainvoke(graph_input, config=config)
@@ -357,6 +381,11 @@ async def _run_graph(
             except GraphRecursionError:
                 # Out of steps: answer from the tool results already gathered (tools turned off)
                 messages = await _answer_at_step_limit(graph, thread_id, config)
+        except (Exception, asyncio.CancelledError):
+            if before is not None:
+                # shield: the undo must finish even if the request itself is being cancelled
+                await asyncio.shield(_roll_back(graph, thread_id, before))
+            raise
         finally:
             await record_usage(user_id, usage)
 
@@ -417,6 +446,7 @@ async def run_agent(
         "run_agent",
         {"user_id": user_id, "message": message, "thread_id": thread_id},
         timezone,
+        roll_back_on_failure=True,
     )
 
 
