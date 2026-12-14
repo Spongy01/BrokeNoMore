@@ -6,7 +6,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { apiGet, apiPost } from '@/lib/api'
+import { apiGet, apiPost, getSources } from '@/lib/api'
+import { useAuth } from '@/lib/auth-context'
 import type { NewTransaction, Transaction } from '@/lib/types'
 import {
   Dialog,
@@ -39,7 +40,7 @@ interface Props {
   onOpenChange: (open: boolean) => void
 }
 
-const SOURCES = ['Chase Checking', 'Discover Credit', 'Cash'] as const
+const CASH = 'Cash' // always offered, even if the user has no Cash transactions yet
 const NO_SOURCE = 'none' // Radix Select items cannot have an empty value
 
 const schema = z.object({
@@ -86,6 +87,16 @@ export default function AddTransactionDialog({ open, onOpenChange }: Props) {
     enabled: open,
   })
 
+  // The user's own accounts. While loading, or if the call fails, only None and Cash show.
+  // Keyed by user so one user's accounts are never shown to the next user in the same tab
+  const { user } = useAuth()
+  const { data: userSources } = useQuery<string[]>({
+    queryKey: ['transaction-sources', user?.email],
+    queryFn: getSources,
+    enabled: open,
+  })
+  const sources = userSources?.includes(CASH) ? userSources : [...(userSources ?? []), CASH]
+
   // Fresh form (and a fresh "today") every time the dialog opens
   useEffect(() => {
     if (open) {
@@ -107,6 +118,7 @@ export default function AddTransactionDialog({ open, onOpenChange }: Props) {
     try {
       await apiPost<Transaction>('/transactions', body)
       await queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      await queryClient.invalidateQueries({ queryKey: ['transaction-sources'] })
       toast.success('Transaction added')
       onOpenChange(false)
     } catch (err) {
@@ -237,7 +249,7 @@ export default function AddTransactionDialog({ open, onOpenChange }: Props) {
                       </FormControl>
                       <SelectContent>
                         <SelectItem value={NO_SOURCE}>None</SelectItem>
-                        {SOURCES.map(s => (
+                        {sources.map(s => (
                           <SelectItem key={s} value={s}>
                             {s}
                           </SelectItem>

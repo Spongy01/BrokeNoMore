@@ -86,6 +86,11 @@ async function request(path: string, options: RequestInit): Promise<Response> {
   return res
 }
 
+/** The signed-in user's own source (account) names, most used first. */
+export function getSources(): Promise<string[]> {
+  return apiGet<string[]>('/transactions/sources')
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await request(path, {})
   if (!res.ok) throw await toApiError(res)

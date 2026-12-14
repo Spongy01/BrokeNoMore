@@ -30,6 +30,15 @@ async def list_categories(current_user: User = Depends(get_current_user)):
     return _service.get_categories()
 
 
+@router.get("/sources", response_model=list[str])
+async def list_sources(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    """The current user's own source names (accounts), most used first."""
+    return await _service.get_source_names(session, current_user.id)
+
+
 @router.get("", response_model=list[TransactionResponse])
 async def list_transactions(
     current_user: User = Depends(get_current_user),
