@@ -15,7 +15,7 @@ function formatCurrency(amount: string) {
 
 export function PendingTransactionCard({ transactions, busy, onConfirm, onCancel }: Props) {
   return (
-    <div className="max-w-[75%] rounded-2xl rounded-tl-sm border border-indigo-200 bg-white px-4 py-3 text-sm">
+    <div className="min-w-0 max-w-[85%] md:max-w-[75%] rounded-2xl rounded-tl-sm border border-indigo-200 bg-white px-4 py-3 text-sm">
       <p className="font-semibold text-indigo-900">
         {transactions.length === 1 ? 'Add this transaction?' : `Add these ${transactions.length} transactions?`}
       </p>
@@ -24,7 +24,7 @@ export function PendingTransactionCard({ transactions, busy, onConfirm, onCancel
         {transactions.map((t, i) => (
           <dl
             key={i}
-            className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs"
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-lg bg-indigo-50 px-3 py-2 text-xs"
           >
             <dt className="text-gray-500">Date</dt>
             <dd className="text-gray-800">{formatDateOnly(t.date)}</dd>
@@ -44,14 +44,14 @@ export function PendingTransactionCard({ transactions, busy, onConfirm, onCancel
             <dt className="text-gray-500">Category</dt>
             <dd className="text-gray-800">{t.category}</dd>
             <dt className="text-gray-500">Description</dt>
-            <dd className="text-gray-800">{t.description}</dd>
+            <dd className="text-gray-800 break-words">{t.description}</dd>
             <dt className="text-gray-500">Source</dt>
-            <dd className="text-gray-800">{t.source ?? '—'}</dd>
+            <dd className="text-gray-800 break-words">{t.source ?? '—'}</dd>
           </dl>
         ))}
       </div>
 
-      <div className="mt-3 flex justify-end gap-2">
+      <div className="mt-3 flex justify-end gap-2 max-sm:[&>button]:flex-1">
         <Button variant="outline" size="sm" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>

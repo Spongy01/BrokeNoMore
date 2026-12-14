@@ -32,9 +32,9 @@ export default function DemoBanner() {
     : null
 
   return (
-    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-4 py-1.5 text-center">
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-3 sm:px-4 py-1.5 text-center">
       Demo account with sample data. It resets when you close this tab.
-      {counts && <span className="ml-2 font-semibold">{counts}</span>}
+      {counts && <span className="block sm:inline sm:ml-2 font-semibold">{counts}</span>}
     </div>
   )
 }

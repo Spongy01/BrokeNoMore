@@ -12,10 +12,10 @@ const Guide =
 export default function ProtectedLayout({ children }: { children: ReactNode }) {
   return (
     <Guard>
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-screen min-h-dvh flex flex-col">
         <Nav />
         <Guide />
-        <main className="flex-1 container mx-auto px-6 py-8 max-w-6xl">
+        <main className="flex-1 container mx-auto px-4 sm:px-6 py-6 sm:py-8 max-w-6xl">
           {children}
         </main>
       </div>

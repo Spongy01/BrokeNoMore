@@ -200,7 +200,14 @@ export default function ChatPage() {
   }
 
   return (
-    <div className={cn('flex flex-col', DEMO_MODE ? 'h-[calc(100vh-8.75rem)]' : 'h-[calc(100vh-7rem)]')}>
+    <div
+      className={cn(
+        'flex flex-col',
+        DEMO_MODE
+          ? 'min-h-[calc(100dvh-11.5rem)] md:min-h-0 md:h-[calc(100dvh-8.75rem)]'
+          : 'min-h-[calc(100dvh-8.5rem)] md:min-h-0 md:h-[calc(100dvh-7rem)]'
+      )}
+    >
       <div className="flex justify-end pb-2">
         <Button
           variant="ghost"
@@ -214,7 +221,7 @@ export default function ChatPage() {
         </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-4 pb-4">
+      <div className="flex-1 md:overflow-y-auto space-y-4 pb-4">
         {messages.map((msg, i) => (
           <div
             key={i}
@@ -227,13 +234,13 @@ export default function ChatPage() {
             )}
             <div
               className={cn(
-                'flex flex-col gap-1 max-w-[75%]',
+                'flex flex-col gap-1 min-w-0 max-w-[85%] md:max-w-[75%]',
                 msg.role === 'user' ? 'items-end' : 'items-start'
               )}
             >
               <div
                 className={cn(
-                  'rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+                  'rounded-2xl px-4 py-2.5 text-sm leading-relaxed break-words max-w-full',
                   msg.role === 'user'
                     ? 'bg-indigo-500 text-white rounded-tr-sm'
                     : msg.role === 'error'
@@ -249,7 +256,7 @@ export default function ChatPage() {
                   size="sm"
                   onClick={() => retryFailed(i)}
                   disabled={loading || resolving}
-                  className="h-7 border-red-200 text-red-700 hover:bg-red-50"
+                  className="md:h-7 border-red-200 text-red-700 hover:bg-red-50"
                 >
                   Try again
                 </Button>
@@ -298,10 +305,10 @@ export default function ChatPage() {
           </div>
         )}
 
-        <div ref={bottomRef} />
+        <div ref={bottomRef} className="scroll-mb-24 md:scroll-mb-0" />
       </div>
 
-      <div className="flex gap-2 pt-4 border-t border-indigo-100">
+      <div className="sticky bottom-0 z-10 flex gap-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] -mx-4 px-4 sm:-mx-6 sm:px-6 bg-indigo-50 border-t border-indigo-100 md:static md:mx-0 md:px-0 md:pt-4 md:pb-0 md:bg-transparent">
         <Input
           value={input}
           onChange={e => setInput(e.target.value)}
@@ -314,7 +321,7 @@ export default function ChatPage() {
           onClick={() => sendMessage()}
           disabled={loading || historyLoading || !!pending || resolving || !input.trim()}
           size="icon"
-          className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-10 h-10 flex-shrink-0"
+          className="rounded-full bg-indigo-500 hover:bg-indigo-600 text-white w-11 h-11 md:w-10 md:h-10 flex-shrink-0"
         >
           <SendHorizontal className="w-4 h-4" />
         </Button>

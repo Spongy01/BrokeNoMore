@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '@/lib/auth-context'
@@ -18,6 +18,14 @@ const DemoBanner =
 export const metadata: Metadata = {
   title: 'BrokeNoMore',
   description: 'Your personal finance AI',
+}
+
+// The on-screen keyboard shrinks the page (instead of covering the bottom of it), so the chat
+// input stays above the keyboard on Android; iOS scrolls the focused field into view anyway.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  interactiveWidget: 'resizes-content',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

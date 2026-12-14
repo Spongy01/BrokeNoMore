@@ -64,7 +64,7 @@ export default function DemoGuide() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] md:max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-indigo-900">Welcome to the BrokeNoMore demo</DialogTitle>
           <DialogDescription>
@@ -89,7 +89,7 @@ export default function DemoGuide() {
                 key={q}
                 type="button"
                 onClick={() => ask(q)}
-                className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-sm text-indigo-700 transition-colors hover:bg-indigo-50"
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-3 md:py-2 min-h-11 md:min-h-0 text-left text-sm text-indigo-700 transition-colors hover:bg-indigo-50"
               >
                 {q}
               </button>
@@ -103,7 +103,7 @@ export default function DemoGuide() {
             href={GITHUB_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-indigo-600 underline hover:text-indigo-800"
+            className="inline-block py-3 -my-3 md:py-0 md:my-0 font-medium text-indigo-600 underline hover:text-indigo-800"
           >
             View the code on GitHub
           </a>
@@ -114,7 +114,7 @@ export default function DemoGuide() {
             type="button"
             onClick={() => setDetails(d => !d)}
             aria-expanded={details}
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+            className="py-3 md:py-0 min-h-11 md:min-h-0 text-sm font-medium text-indigo-600 hover:text-indigo-800"
           >
             {details ? 'Hide details' : 'More details'}
           </button>

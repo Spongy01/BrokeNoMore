@@ -54,38 +54,39 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        <Card className="border-indigo-200">
-          <CardHeader className="pb-1">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-6">
+        <Card className="border-indigo-200 min-w-0">
+          <CardHeader className="pb-1 px-4 sm:px-6">
             <CardTitle className="text-xs font-semibold uppercase tracking-wide text-indigo-500">
               Total Spend
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-extrabold text-indigo-900">
+          <CardContent className="px-4 sm:px-6">
+            <p className="text-xl sm:text-2xl font-extrabold text-indigo-900 [overflow-wrap:anywhere]">
               {formatCurrency(totalSpend)}
             </p>
             <p className="text-xs text-gray-400 mt-0.5">All time</p>
           </CardContent>
         </Card>
 
-        <Card className="border-indigo-200">
-          <CardHeader className="pb-1">
+        <Card className="border-indigo-200 min-w-0">
+          <CardHeader className="pb-1 px-4 sm:px-6">
             <CardTitle className="text-xs font-semibold uppercase tracking-wide text-green-600">
               Total Income
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-extrabold text-green-700">
+          <CardContent className="px-4 sm:px-6">
+            <p className="text-xl sm:text-2xl font-extrabold text-green-700 [overflow-wrap:anywhere]">
               {formatCurrency(totalIncome)}
             </p>
             <p className="text-xs text-gray-400 mt-0.5">All time</p>
           </CardContent>
         </Card>
 
+        <div className="col-span-2 md:col-span-1">
         <CsvTip>
           <Card
-            className="border-indigo-200 bg-indigo-500 cursor-pointer hover:bg-indigo-600 transition-colors"
+            className="border-indigo-200 bg-indigo-500 cursor-pointer hover:bg-indigo-600 transition-colors h-full"
             onClick={() => setUploadOpen(true)}
           >
             <CardContent className="flex flex-col items-center justify-center h-full py-6 gap-1">
@@ -95,17 +96,21 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </CsvTip>
+        </div>
       </div>
 
       <Card className="border-indigo-200">
-        <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-indigo-100">
-          <CardTitle className="text-base text-indigo-900">Transactions</CardTitle>
+        <CardHeader className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0 pb-3 px-4 sm:px-6 border-b border-indigo-100">
+          <div className="flex items-baseline justify-between gap-3 sm:contents">
+            <CardTitle className="text-base text-indigo-900">Transactions</CardTitle>
+            <span className="text-xs text-indigo-400 sm:hidden">{transactions.length} records</span>
+          </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-indigo-400">{transactions.length} records</span>
+            <span className="hidden sm:inline text-xs text-indigo-400">{transactions.length} records</span>
             <Button
               size="sm"
               onClick={() => setAddOpen(true)}
-              className="bg-indigo-500 hover:bg-indigo-600 text-white h-8"
+              className="bg-indigo-500 hover:bg-indigo-600 text-white md:h-8 w-full sm:w-auto"
             >
               <Plus className="w-4 h-4 mr-1" /> Add transaction
             </Button>
@@ -134,6 +139,39 @@ export default function DashboardPage() {
             </div>
           )}
           {!isLoading && sorted.length > 0 && (
+            <ul className="divide-y divide-indigo-100 md:hidden">
+              {sorted.map(t => (
+                <li key={t.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="font-medium text-gray-800 text-sm break-words">{t.description}</p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-gray-500 text-xs">{formatDateOnly(t.date)}</span>
+                      <Badge
+                        variant="secondary"
+                        className={
+                          t.transaction_type === 'credit'
+                            ? 'bg-green-50 text-green-700 border-green-200'
+                            : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        }
+                      >
+                        {t.category}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p
+                    className={`shrink-0 text-right text-sm font-semibold ${
+                      t.transaction_type === 'credit' ? 'text-green-600' : 'text-red-500'
+                    }`}
+                  >
+                    {t.transaction_type === 'credit' ? '+' : '-'}
+                    {formatCurrency(t.amount)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!isLoading && sorted.length > 0 && (
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow className="bg-indigo-50 hover:bg-indigo-50">
@@ -154,7 +192,7 @@ export default function DashboardPage() {
               <TableBody>
                 {sorted.map(t => (
                   <TableRow key={t.id} className="hover:bg-indigo-50/50">
-                    <TableCell className="font-medium text-gray-800 text-sm">
+                    <TableCell className="font-medium text-gray-800 text-sm max-w-[22rem] truncate" title={t.description}>
                       {t.description}
                     </TableCell>
                     <TableCell className="text-gray-500 text-sm">{formatDateOnly(t.date)}</TableCell>
@@ -182,6 +220,7 @@ export default function DashboardPage() {
                 ))}
               </TableBody>
             </Table>
+            </div>
           )}
         </CardContent>
       </Card>

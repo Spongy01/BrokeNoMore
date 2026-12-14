@@ -22,19 +22,19 @@ export function ToolCallsPanel({ calls }: { calls: ToolCall[] }) {
   if (calls.length === 0) return null
 
   return (
-    <div className="text-xs">
+    <div className="text-xs max-w-full min-w-0">
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className="inline-flex items-center gap-0.5 px-1 text-gray-400 hover:text-indigo-600 transition-colors"
+        className="inline-flex items-center gap-0.5 px-1 py-3 md:py-0 min-h-11 md:min-h-0 text-gray-400 hover:text-indigo-600 transition-colors"
       >
         <ChevronRight className={cn('w-3 h-3 transition-transform', open && 'rotate-90')} />
         {calls.length} {calls.length === 1 ? 'tool' : 'tools'} used
       </button>
 
       {open && (
-        <ol className="mt-1 space-y-2 rounded-lg border border-indigo-100 bg-white/60 p-3 text-gray-600">
+        <ol className="mt-1 space-y-2 rounded-lg border border-indigo-100 bg-white/60 p-3 text-gray-600 min-w-0">
           {calls.map((call, i) => {
             // The SQL gets its own block, so it is not repeated as a key: value line
             const args = Object.entries(call.arguments).filter(
@@ -53,7 +53,7 @@ export function ToolCallsPanel({ calls }: { calls: ToolCall[] }) {
                   )}
                 </div>
                 {args.length > 0 && (
-                  <div className="font-mono text-[11px] text-gray-500">
+                  <div className="font-mono text-[11px] text-gray-500 break-words">
                     {args.map(([k, v]) => (
                       <div key={k}>
                         {k}: {formatValue(v)}
