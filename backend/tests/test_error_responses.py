@@ -16,6 +16,7 @@ os.environ.update(
     CHECKPOINTS_DB_PATH=f"{_tmp}/ckpt.db",
     DEMO_MODE="true",
     JWT_SECRET="t" * 48,
+    WARM_UP="false",  # no startup calls to Gemini from the tests
     DEMO_STARTS_PER_IP_PER_HOUR="100",
     GOOGLE_API_KEY="test-key-not-real",  # the agent builds Gemini clients on import; no call is made
 )

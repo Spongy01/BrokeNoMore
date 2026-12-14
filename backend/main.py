@@ -16,6 +16,7 @@ from models import DemoDailyUsage, DemoSession, DemoStart, DemoUsage, PasswordRe
 from routers import transactions, query
 from routers.auth import router as auth_router
 from services.agent_service import close_graph
+from services.warmup import start_warm_up, stop_warm_up
 
 
 @asynccontextmanager
@@ -23,7 +24,9 @@ async def lifespan(app: FastAPI):
     check_jwt_secret()
     await init_db()
     cleanup_task = start_cleanup_task()  # None unless DEMO_MODE is on
+    warm_up_task = start_warm_up()  # background: startup is not held up by it
     yield
+    await stop_warm_up(warm_up_task)
     await stop_cleanup_task(cleanup_task)
     await close_graph()  # close the checkpointer connection so the process can exit
 

@@ -18,6 +18,7 @@ os.environ.update(
     DEMO_MODE="true",
     DEMO_STARTS_PER_IP_PER_HOUR="100",  # the tests start several demos from one address
     JWT_SECRET="t" * 48,
+    WARM_UP="false",  # no startup calls to Gemini from the tests
     GOOGLE_API_KEY="test-key-not-real",  # the agent builds Gemini clients on import; no call is made
 )
 

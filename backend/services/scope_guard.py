@@ -26,6 +26,7 @@ SCOPE_RULE = (
 )
 
 GUARD_TIMEOUT_S = 8
+WARM_UP_TIMEOUT_S = 20
 _LATEST_CHARS = 2000
 _ANSWER_CHARS = 500     # earlier answers are cut to this, for the guard only
 _EARLIER_QUESTION_CHARS = 500
@@ -144,6 +145,21 @@ def _get_decision_client():
     return _decision_client
 
 
+async def _ask_decision(transcript: str):
+    """The Decisions API yes/no question about a transcript (no tracing, no token counting)."""
+    return await _get_decision_client().aio.decisions.create(
+        model=_DECISION_MODEL,
+        input=transcript,
+        questions={
+            "in_scope": {
+                "type": "noul",
+                "instructions": _DECISION_QUESTION,
+                "criteria": _DECISION_CRITERIA,
+            }
+        },
+    )
+
+
 async def _decision_in_scope(messages: list[BaseMessage], config: RunnableConfig) -> float:
     """P(in scope) from one Decisions API yes/no question. The call doesn't go through
     LangChain, so its tokens and its Langfuse generation are recorded here by hand."""
@@ -155,17 +171,7 @@ async def _decision_in_scope(messages: list[BaseMessage], config: RunnableConfig
     with get_client().start_as_current_observation(
         name="scope_guard", as_type="generation", model=_DECISION_MODEL, input=transcript
     ) as generation:
-        result = await _get_decision_client().aio.decisions.create(
-            model=_DECISION_MODEL,
-            input=transcript,
-            questions={
-                "in_scope": {
-                    "type": "noul",
-                    "instructions": _DECISION_QUESTION,
-                    "criteria": _DECISION_CRITERIA,
-                }
-            },
-        )
+        result = await _ask_decision(transcript)
         # `noul` is P(yes). `confidence` is max(noul, 1 - noul), so it is high for a sure "no" too.
         probability = float(result.answers["in_scope"].noul)
         tokens = int(result.usage.total_tokens or 0) if result.usage else 0
@@ -208,3 +214,27 @@ async def check_scope(messages: list[BaseMessage], config: RunnableConfig) -> bo
     if not decision.in_scope:
         logger.info("Scope guard refused a message: %s", decision.reason)
     return decision.in_scope
+
+
+_WARM_UP_MESSAGE = "How much did I spend on food last month?"
+
+
+async def warm_up_guard() -> None:
+    """Make the first real guard check as fast as the later ones: build the client, open its
+    connection and load the lazily imported modules, with one tiny in-scope check. The call is
+    not traced in Langfuse and not counted against any user. Raises on failure; the caller logs it."""
+    mode = scope_guard_mode()
+    if mode == "off":
+        return
+    # imported on the first real check otherwise
+    from langfuse import get_client  # noqa: F401
+
+    from demo.limits import TokenUsageCollector  # noqa: F401
+
+    async with asyncio.timeout(WARM_UP_TIMEOUT_S):
+        if mode == "decision":
+            await _ask_decision(_transcript([HumanMessage(content=_WARM_UP_MESSAGE)]))
+        else:
+            await _guard_model.ainvoke(
+                [HumanMessage(content=_transcript([HumanMessage(content=_WARM_UP_MESSAGE)]))]
+            )

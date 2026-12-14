@@ -84,6 +84,17 @@ class GeminiProvider(BaseLLMProvider):
             "total_tokens": meta.total_token_count or 0,
         }
 
+    async def warm_up(self) -> None:
+        """One tiny request, so the connection to Gemini is open before the first real one."""
+        await self._client.aio.models.generate_content(
+            model=self._model,
+            contents="Reply with the word ok.",
+            config=t.GenerateContentConfig(
+                max_output_tokens=8,
+                thinking_config=t.ThinkingConfig(thinking_budget=0),
+            ),
+        )
+
     async def chat(
         self,
         history: list[dict],
