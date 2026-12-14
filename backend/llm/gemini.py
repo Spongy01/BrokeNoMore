@@ -85,15 +85,9 @@ class GeminiProvider(BaseLLMProvider):
         }
 
     async def warm_up(self) -> None:
-        """One tiny request, so the connection to Gemini is open before the first real one."""
-        await self._client.aio.models.generate_content(
-            model=self._model,
-            contents="Reply with the word ok.",
-            config=t.GenerateContentConfig(
-                max_output_tokens=8,
-                thinking_config=t.ThinkingConfig(thinking_budget=0),
-            ),
-        )
+        """Open the connection to Gemini before the first real request, without generating
+        anything: a metadata lookup of the model, so it uses no tokens and no model settings."""
+        await self._client.aio.models.get(model=self._model)
 
     async def chat(
         self,

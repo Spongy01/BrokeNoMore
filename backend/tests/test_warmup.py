@@ -86,6 +86,18 @@ class WarmUpFunctionTests(unittest.TestCase):
         self.assertTrue(all(r.levelname == "WARNING" for r in logs.records))
 
 
+class ProviderWarmUpTests(unittest.TestCase):
+    def test_opens_the_connection_with_a_model_lookup_and_generates_nothing(self):
+        provider = GeminiProvider()
+        client = MagicMock()
+        client.aio.models.get = AsyncMock()
+        client.aio.models.generate_content = AsyncMock()
+        provider._client = client
+        asyncio.run(provider.warm_up())
+        client.aio.models.get.assert_awaited_once_with(model=provider._model)
+        client.aio.models.generate_content.assert_not_awaited()
+
+
 class ServerStartTests(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, {"WARM_UP": "true", "SCOPE_GUARD": "decision", "DEMO_STARTS_PER_IP_PER_HOUR": "100"})
