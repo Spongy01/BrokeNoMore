@@ -65,7 +65,7 @@ export default function DemoGuide() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[calc(100dvh-1.5rem)] md:max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
+        <DialogHeader className="pr-7 sm:pr-0">
           <DialogTitle className="text-indigo-900">Welcome to the BrokeNoMore demo</DialogTitle>
           <DialogDescription>
             An AI agent that answers questions about spending. You&rsquo;re using made-up bank data, so ask anything.

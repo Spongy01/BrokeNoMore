@@ -46,7 +46,62 @@ export default function ChatPage() {
   const [resolving, setResolving] = useState(false)
   const [asked, setAsked] = useState<string | null>(null)
   const queryClient = useQueryClient()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const [inputFocused, setInputFocused] = useState(false)
+
+  // On phones the chat fills exactly the visible screen below the nav, and the page itself never
+  // scrolls: only the message list does. The height comes from the visual viewport, which shrinks
+  // when the keyboard opens (on iOS Safari too), so the input row sits right above the keyboard.
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const phone = window.matchMedia('(max-width: 767px)')
+    const vv = window.visualViewport
+    document.documentElement.classList.add('chat-page')
+    let wasCompact = false
+    function fit() {
+      if (!el) return
+      if (!phone.matches || !vv) {
+        el.style.height = ''
+        return
+      }
+      const docTop = el.getBoundingClientRect().top + window.scrollY
+      let height: number
+      if (vv.height - docTop < 260) {
+        // Very little room (small phone, keyboard open): hide the nav by scrolling the chat to
+        // the top of the visible area, and give the chat all of it
+        height = Math.round(vv.height)
+        if (Math.abs(window.scrollY - docTop) > 1) window.scrollTo(0, docTop)
+        wasCompact = true
+      } else {
+        height = Math.round(vv.pageTop + vv.height - docTop)
+        if (wasCompact) window.scrollTo(0, 0) // the keyboard closed: bring the nav back
+        wasCompact = false
+      }
+      const value = `${height}px`
+      if (el.style.height !== value) {
+        el.style.height = value
+        const list = listRef.current
+        if (list) list.scrollTop = list.scrollHeight
+      }
+    }
+    fit()
+    vv?.addEventListener('resize', fit)
+    vv?.addEventListener('scroll', fit)
+    window.addEventListener('resize', fit)
+    const observer = new ResizeObserver(fit)
+    observer.observe(document.body)
+    return () => {
+      document.documentElement.classList.remove('chat-page')
+      vv?.removeEventListener('resize', fit)
+      vv?.removeEventListener('scroll', fit)
+      window.removeEventListener('resize', fit)
+      observer.disconnect()
+      if (el) el.style.height = ''
+    }
+  }, [])
 
   // Restore the saved conversation on mount
   useEffect(() => {
@@ -91,8 +146,14 @@ export default function ChatPage() {
   }
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, pending])
+    if (window.matchMedia('(min-width: 768px)').matches) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) // desktop: as before
+      return
+    }
+    // Phones: scroll the list itself, never the page
+    const list = listRef.current
+    if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' })
+  }, [messages, pending, loading])
 
   async function sendMessage(question?: string) {
     const text = (question ?? input).trim()
@@ -201,11 +262,13 @@ export default function ChatPage() {
 
   return (
     <div
+      ref={rootRef}
       className={cn(
-        'flex flex-col',
+        // -mb cancels the page padding on phones so the chat ends exactly at the screen bottom
+        'flex flex-col -mb-6 sm:-mb-8 md:mb-0',
         DEMO_MODE
-          ? 'min-h-[calc(100dvh-11.5rem)] md:min-h-0 md:h-[calc(100dvh-8.75rem)]'
-          : 'min-h-[calc(100dvh-8.5rem)] md:min-h-0 md:h-[calc(100dvh-7rem)]'
+          ? 'h-[calc(100dvh-11.5rem)] md:h-[calc(100dvh-8.75rem)]'
+          : 'h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-7rem)]'
       )}
     >
       <div className="flex justify-end pb-2">
@@ -221,7 +284,7 @@ export default function ChatPage() {
         </Button>
       </div>
 
-      <div className="flex-1 md:overflow-y-auto space-y-4 pb-4">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 pb-4">
         {messages.map((msg, i) => (
           <div
             key={i}
@@ -305,17 +368,25 @@ export default function ChatPage() {
           </div>
         )}
 
-        <div ref={bottomRef} className="scroll-mb-24 md:scroll-mb-0" />
+        <div ref={bottomRef} />
       </div>
 
-      <div className="sticky bottom-0 z-10 flex gap-2 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] -mx-4 px-4 sm:-mx-6 sm:px-6 bg-indigo-50 border-t border-indigo-100 md:static md:mx-0 md:px-0 md:pt-4 md:pb-0 md:bg-transparent">
+      <div
+        className={cn(
+          'shrink-0 flex gap-2 pt-3 border-t border-indigo-100 md:pt-4 md:pb-0',
+          // the home-indicator inset only matters while the keyboard is closed
+          inputFocused ? 'pb-2' : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+        )}
+      >
         <Input
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          onFocus={() => setInputFocused(true)}
+          onBlur={() => setInputFocused(false)}
           placeholder={pending ? 'Confirm or cancel the transaction above…' : 'Ask about your finances…'}
           disabled={loading || historyLoading || !!pending || resolving}
-          className="flex-1 rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
+          className="flex-1 min-w-0 text-ellipsis rounded-full border-indigo-200 bg-white focus-visible:ring-indigo-400 px-5"
         />
         <Button
           onClick={() => sendMessage()}

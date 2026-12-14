@@ -21,6 +21,10 @@ import AddTransactionDialog from '@/components/add-transaction-dialog'
 import { compareDateOnly, formatDateOnly } from '@/lib/date-only'
 import DemoCsvTip from '@/components/demo/csv-disabled'
 
+// On phones the cards list starts with the newest 10; each tap adds 20 more
+const PHONE_PAGE_FIRST = 10
+const PHONE_PAGE_MORE = 20
+
 function formatCurrency(amount: string | number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     Number(amount)
@@ -34,6 +38,7 @@ const CsvTip = process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? DemoCsvTip : Fragm
 export default function DashboardPage() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [shown, setShown] = useState(PHONE_PAGE_FIRST) // phone cards shown so far
 
   const { data: transactions = [], isLoading, isError } = useQuery<Transaction[]>({
     queryKey: ['transactions'],
@@ -62,7 +67,7 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4 sm:px-6">
-            <p className="text-xl sm:text-2xl font-extrabold text-indigo-900 [overflow-wrap:anywhere]">
+            <p className="text-[clamp(1.05rem,5.2vw,1.5rem)] sm:text-2xl font-extrabold text-indigo-900 [overflow-wrap:anywhere]">
               {formatCurrency(totalSpend)}
             </p>
             <p className="text-xs text-gray-400 mt-0.5">All time</p>
@@ -76,7 +81,7 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4 sm:px-6">
-            <p className="text-xl sm:text-2xl font-extrabold text-green-700 [overflow-wrap:anywhere]">
+            <p className="text-[clamp(1.05rem,5.2vw,1.5rem)] sm:text-2xl font-extrabold text-green-700 [overflow-wrap:anywhere]">
               {formatCurrency(totalIncome)}
             </p>
             <p className="text-xs text-gray-400 mt-0.5">All time</p>
@@ -92,7 +97,10 @@ export default function DashboardPage() {
             <CardContent className="flex flex-col items-center justify-center h-full py-6 gap-1">
               <Upload className="w-6 h-6 text-white" />
               <p className="text-sm font-bold text-white">Upload CSV</p>
-              <p className="text-xs text-indigo-200">Chase · Discover</p>
+              {/* Demo accounts are not Chase or Discover, and CSV upload is off there */}
+              {process.env.NEXT_PUBLIC_DEMO_MODE !== 'true' && (
+                <p className="text-xs text-indigo-200">Chase · Discover</p>
+              )}
             </CardContent>
           </Card>
         </CsvTip>
@@ -140,7 +148,7 @@ export default function DashboardPage() {
           )}
           {!isLoading && sorted.length > 0 && (
             <ul className="divide-y divide-indigo-100 md:hidden">
-              {sorted.map(t => (
+              {sorted.slice(0, shown).map(t => (
                 <li key={t.id} className="flex items-start justify-between gap-3 px-4 py-3">
                   <div className="min-w-0 space-y-1.5">
                     <p className="font-medium text-gray-800 text-sm break-words">{t.description}</p>
@@ -169,6 +177,22 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {!isLoading && sorted.length > PHONE_PAGE_FIRST && (
+            <div className="flex flex-col items-center gap-2 border-t border-indigo-100 px-4 py-4 md:hidden">
+              <p className="text-xs text-indigo-400">
+                Showing {Math.min(shown, sorted.length)} of {sorted.length}
+              </p>
+              {shown < sorted.length && (
+                <Button
+                  variant="outline"
+                  className="w-full border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                  onClick={() => setShown(n => n + PHONE_PAGE_MORE)}
+                >
+                  Show more
+                </Button>
+              )}
+            </div>
           )}
           {!isLoading && sorted.length > 0 && (
             <div className="hidden md:block">

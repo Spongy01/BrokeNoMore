@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Chat page on phones: the page itself never scrolls, only the message list does */
+@media (max-width: 767px) {
+  html.chat-page,
+  html.chat-page body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;
