@@ -160,6 +160,73 @@ For comparison, the `llm` guard also refused all off-topic questions (5/5 in eac
 
 ---
 
+## Project Structure
+
+```
+BrokeNoMore/
+├── backend/
+│   ├── main.py                    # App factory, CORS, lifespan
+│   ├── auth.py                    # JWT encode/decode, bcrypt, get_current_user
+│   ├── database.py                # Async engine, session factory, init_db
+│   ├── models.py                  # ORM models (User, PasswordResetToken, UserThread, Transaction, demo usage tables)
+│   ├── schemas.py                 # Pydantic request/response schemas
+│   ├── categories.py              # Shared transaction categories
+│   ├── tools.py                   # 8 tool functions + TOOL_DEFINITIONS
+│   ├── demo/
+│   │   ├── router.py              # POST /demo/start, GET /demo/usage (only when DEMO_MODE=true)
+│   │   ├── guards.py              # DEMO_MODE flag, blocks sign-up/login/CSV, JWT_SECRET check
+│   │   ├── limits.py              # Usage limits and token counting
+│   │   ├── cleanup.py             # Removes expired demo users and old log rows
+│   │   └── seed.py                # Generated sample transactions
+│   ├── llm/
+│   │   ├── base.py                # BaseLLMProvider ABC
+│   │   ├── gemini.py              # GeminiProvider (google-genai)
+│   │   └── gemini_chat_model.py   # GeminiChatModel (LangChain wrapper around GeminiProvider)
+│   ├── routers/
+│   │   ├── auth.py                # Register, login, password reset
+│   │   ├── transactions.py        # Upload CSV, add/list transactions, categories
+│   │   └── query.py               # POST /query, resume a pending confirmation, thread history
+│   ├── services/
+│   │   ├── agent_service.py       # LangGraph graph (guard, call_model, call_tools), Langfuse tracing
+│   │   ├── context_trim.py        # Trims what the agent and guard are sent each call (saved chat unchanged)
+│   │   ├── scope_guard.py         # Finance-only guard (decision / llm / off)
+│   │   ├── transaction_service.py # Business logic
+│   │   ├── csv_service.py         # Chase + Discover CSV parsers
+│   │   ├── thread_service.py      # Chat thread ownership checks
+│   │   ├── demo_service.py        # Demo visitor creation and usage
+│   │   └── user_service.py        # Auth business logic
+│   ├── repositories/
+│   │   ├── transaction_repo.py    # All SQL: CRUD, aggregations
+│   │   ├── thread_repo.py         # thread_id to user_id mapping
+│   │   ├── user_repo.py           # Users and reset tokens
+│   │   └── demo_repo.py           # Demo usage counters
+│   └── eval/
+│       ├── questions.py           # 45 questions (33 golden Q&A pairs, 12 guardrail)
+│       ├── fixtures.py            # Test DB seeding
+│       ├── runner.py              # Eval loop, Langfuse scoring, per-question timing and tokens
+│       ├── metrics.py             # Latency, token and score report from a results file
+│       ├── token_benchmark.py     # Multi-turn token benchmark (7 and 20 questions) with SQL answer checks
+│       └── results/               # Saved JSON results from past runs
+├── frontend/
+│   ├── app/
+│   │   ├── (auth)/                # Login, register, password reset pages
+│   │   └── (protected)/           # Dashboard, chat interface
+│   ├── components/
+│   │   ├── nav.tsx
+│   │   ├── upload-csv-dialog.tsx
+│   │   ├── add-transaction-dialog.tsx
+│   │   └── chat/                  # MarkdownMessage, PendingTransactionCard
+│   └── lib/
+│       ├── api.ts                 # Typed API client
+│       ├── auth-context.tsx       # JWT storage + auth state
+│       ├── chat-storage.ts        # Remembers the current chat thread
+│       └── types.ts
+├── requirements.txt
+└── requirements-dev.txt           # Adds numpy for the eval metrics
+```
+
+---
+
 ## Getting Started
 
 ### Prerequisites
@@ -357,73 +424,6 @@ python -m eval.metrics --run-name my_eval_run
 ```
 
 The eval keeps its conversation threads in `backend/eval/eval_checkpoints.db` (git-ignored, recreated on every run), so it never writes to the app's `checkpoints.db`.
-
----
-
-## Project Structure
-
-```
-BrokeNoMore/
-├── backend/
-│   ├── main.py                    # App factory, CORS, lifespan
-│   ├── auth.py                    # JWT encode/decode, bcrypt, get_current_user
-│   ├── database.py                # Async engine, session factory, init_db
-│   ├── models.py                  # ORM models (User, PasswordResetToken, UserThread, Transaction, demo usage tables)
-│   ├── schemas.py                 # Pydantic request/response schemas
-│   ├── categories.py              # Shared transaction categories
-│   ├── tools.py                   # 8 tool functions + TOOL_DEFINITIONS
-│   ├── demo/
-│   │   ├── router.py              # POST /demo/start, GET /demo/usage (only when DEMO_MODE=true)
-│   │   ├── guards.py              # DEMO_MODE flag, blocks sign-up/login/CSV, JWT_SECRET check
-│   │   ├── limits.py              # Usage limits and token counting
-│   │   ├── cleanup.py             # Removes expired demo users and old log rows
-│   │   └── seed.py                # Generated sample transactions
-│   ├── llm/
-│   │   ├── base.py                # BaseLLMProvider ABC
-│   │   ├── gemini.py              # GeminiProvider (google-genai)
-│   │   └── gemini_chat_model.py   # GeminiChatModel (LangChain wrapper around GeminiProvider)
-│   ├── routers/
-│   │   ├── auth.py                # Register, login, password reset
-│   │   ├── transactions.py        # Upload CSV, add/list transactions, categories
-│   │   └── query.py               # POST /query, resume a pending confirmation, thread history
-│   ├── services/
-│   │   ├── agent_service.py       # LangGraph graph (guard, call_model, call_tools), Langfuse tracing
-│   │   ├── context_trim.py        # Trims what the agent and guard are sent each call (saved chat unchanged)
-│   │   ├── scope_guard.py         # Finance-only guard (decision / llm / off)
-│   │   ├── transaction_service.py # Business logic
-│   │   ├── csv_service.py         # Chase + Discover CSV parsers
-│   │   ├── thread_service.py      # Chat thread ownership checks
-│   │   ├── demo_service.py        # Demo visitor creation and usage
-│   │   └── user_service.py        # Auth business logic
-│   ├── repositories/
-│   │   ├── transaction_repo.py    # All SQL: CRUD, aggregations
-│   │   ├── thread_repo.py         # thread_id to user_id mapping
-│   │   ├── user_repo.py           # Users and reset tokens
-│   │   └── demo_repo.py           # Demo usage counters
-│   └── eval/
-│       ├── questions.py           # 45 questions (33 golden Q&A pairs, 12 guardrail)
-│       ├── fixtures.py            # Test DB seeding
-│       ├── runner.py              # Eval loop, Langfuse scoring, per-question timing and tokens
-│       ├── metrics.py             # Latency, token and score report from a results file
-│       ├── token_benchmark.py     # Multi-turn token benchmark (7 and 20 questions) with SQL answer checks
-│       └── results/               # Saved JSON results from past runs
-├── frontend/
-│   ├── app/
-│   │   ├── (auth)/                # Login, register, password reset pages
-│   │   └── (protected)/           # Dashboard, chat interface
-│   ├── components/
-│   │   ├── nav.tsx
-│   │   ├── upload-csv-dialog.tsx
-│   │   ├── add-transaction-dialog.tsx
-│   │   └── chat/                  # MarkdownMessage, PendingTransactionCard
-│   └── lib/
-│       ├── api.ts                 # Typed API client
-│       ├── auth-context.tsx       # JWT storage + auth state
-│       ├── chat-storage.ts        # Remembers the current chat thread
-│       └── types.ts
-├── requirements.txt
-└── requirements-dev.txt           # Adds numpy for the eval metrics
-```
 
 ---
 
